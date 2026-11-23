@@ -1,0 +1,153 @@
+// SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-PixelStereo-Commercial
+@TestOn('mac-os || linux')
+library;
+
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+import 'dart:typed_data';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:pxs_flutter/pxs_flutter.dart';
+
+void main() {
+  late PxsTree tree;
+  late PxsOscQueryService service;
+  var freeze = false;
+  var quality = 'high';
+  final received = <String>[];
+
+  setUpAll(() {
+    Pxs.open(path: Platform.environment['PXS_C_LIBRARY'] ?? 'libpxs_c.dylib');
+  });
+
+  setUp(() async {
+    freeze = false;
+    quality = 'high';
+    received.clear();
+    tree = PxsTree();
+    tree.addParameter('/capture/freeze', ParameterType.bool_, label: 'Freeze', get: () => freeze, set: (v) => freeze = v == true);
+    tree.addParameter('/omt/quality', ParameterType.choice,
+        choices: ['default', 'low', 'medium', 'high'], get: () => quality, set: (v) => quality = '$v');
+    tree.addAction('/capture/start', 'N', (_) {
+      received.add('start');
+      return true;
+    });
+    service = PxsOscQueryService(tree, name: 'Test');
+    await service.start(advertise: false);
+  });
+
+  tearDown(() async {
+    await service.stop();
+    tree.dispose();
+  });
+
+  test('OSC T and F set a bool parameter (UDP)', () async {
+    final udp = await RawDatagramSocket.bind(InternetAddress.loopbackIPv4, 0);
+    udp.send(Osc.encode('/capture/freeze', 'T', const []), InternetAddress.loopbackIPv4, service.oscPort);
+    await Future<void>.delayed(const Duration(milliseconds: 200));
+    expect(freeze, isTrue);
+    udp.send(Osc.encode('/capture/freeze', 'F', const []), InternetAddress.loopbackIPv4, service.oscPort);
+    await Future<void>.delayed(const Duration(milliseconds: 200));
+    expect(freeze, isFalse);
+    // the integer and float forms work too
+    udp.send(Osc.encode('/capture/freeze', 'i', const [1]), InternetAddress.loopbackIPv4, service.oscPort);
+    await Future<void>.delayed(const Duration(milliseconds: 200));
+    expect(freeze, isTrue);
+    udp.close();
+  });
+
+  test('an action fires, a choice takes its key', () async {
+    final udp = await RawDatagramSocket.bind(InternetAddress.loopbackIPv4, 0);
+    udp.send(Osc.encode('/capture/start', '', const []), InternetAddress.loopbackIPv4, service.oscPort);
+    udp.send(Osc.encode('/omt/quality', 's', const ['low']), InternetAddress.loopbackIPv4, service.oscPort);
+    await Future<void>.delayed(const Duration(milliseconds: 200));
+    expect(received, ['start']);
+    expect(quality, 'low');
+    udp.close();
+  });
+
+  test('HTTP serves the namespace, values and host info', () async {
+    final client = HttpClient();
+    Future<(int, String)> get(String path) async {
+      final r = await (await client.getUrl(Uri.parse('http://127.0.0.1:${service.httpPort}$path'))).close();
+      return (r.statusCode, await utf8.decoder.bind(r).join());
+    }
+
+    final (s1, root) = await get('/');
+    expect(s1, 200);
+    final json = jsonDecode(root) as Map<String, dynamic>;
+    expect(json['CONTENTS']['capture']['CONTENTS']['freeze']['TYPE'], isNotNull);
+    final (s2, value) = await get('/capture/freeze?VALUE');
+    expect(s2, 200);
+    expect(jsonDecode(value)['VALUE'], [false]);
+    final (s3, host) = await get('/?HOST_INFO');
+    expect(s3, 200);
+    expect(jsonDecode(host)['OSC_PORT'], service.oscPort);
+    expect(jsonDecode(host)['WS_PORT'], service.httpPort);
+    expect(jsonDecode(host)['EXTENSIONS']['LISTEN'], isTrue);
+    final (s4, _) = await get('/nope');
+    expect(s4, 404);
+    client.close();
+  });
+
+  test('WebSocket LISTEN gets the feedback of a change, and takes OSC', () async {
+    final ws = await WebSocket.connect('ws://127.0.0.1:${service.httpPort}');
+    final messages = <dynamic>[];
+    ws.listen(messages.add);
+    ws.add(jsonEncode({'COMMAND': 'LISTEN', 'DATA': '/capture/freeze'}));
+    await Future<void>.delayed(const Duration(milliseconds: 100));
+    // a change made inside the app (not from the network)
+    freeze = true;
+    tree.changed('/capture/freeze');
+    await Future<void>.delayed(const Duration(milliseconds: 200));
+    expect(messages, isNotEmpty);
+    final m = Osc.decode(Uint8List.fromList(messages.first as List<int>)).single;
+    expect(m.address, '/capture/freeze');
+    // binary OSC in
+    ws.add(Osc.encode('/capture/freeze', 'F', const []));
+    await Future<void>.delayed(const Duration(milliseconds: 200));
+    expect(freeze, isFalse);
+    // not listening any more
+    ws.add(jsonEncode({'COMMAND': 'IGNORE', 'DATA': '/capture/freeze'}));
+    await Future<void>.delayed(const Duration(milliseconds: 100));
+    messages.clear();
+    tree.changed('/capture/freeze');
+    await Future<void>.delayed(const Duration(milliseconds: 200));
+    expect(messages, isEmpty);
+    await ws.close();
+  });
+
+  _udpTests();
+
+  test('a malformed packet is refused without harm', () async {
+    final udp = await RawDatagramSocket.bind(InternetAddress.loopbackIPv4, 0);
+    udp.send(Uint8List.fromList([1, 2, 3, 4, 5]), InternetAddress.loopbackIPv4, service.oscPort);
+    udp.send(Osc.encode('/capture/freeze', 'T', const []), InternetAddress.loopbackIPv4, service.oscPort);
+    await Future<void>.delayed(const Duration(milliseconds: 200));
+    expect(freeze, isTrue);
+    udp.close();
+  });
+}
+
+void _udpTests() {
+  test('PxsUdpSender sends an OSC message to a socket, and the host resolves', () async {
+    final receiver = await RawDatagramSocket.bind(InternetAddress.loopbackIPv4, 0);
+    final got = Completer<Datagram>();
+    receiver.listen((e) {
+      final d = receiver.receive();
+      if (d != null && !got.isCompleted) got.complete(d);
+    });
+    final sender = PxsUdpSender();
+    await sender.ensure();
+    final address = await pxsResolveHost('127.0.0.1');
+    expect(address, InternetAddress.loopbackIPv4);
+    expect(sender.sendMessage('/a/b', 'fT', [0.5, true], address!, receiver.port), isTrue);
+    final m = Osc.decode((await got.future.timeout(const Duration(seconds: 2))).data).single;
+    expect(m.address, '/a/b');
+    expect(m.args.first, closeTo(0.5, 1e-6));
+    expect(await pxsResolveHost('no-such-host.invalid'), isNull);
+    sender.close();
+    receiver.close();
+  });
+}

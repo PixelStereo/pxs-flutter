@@ -1,0 +1,219 @@
+// SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-PixelStereo-Commercial
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+import 'dart:typed_data';
+
+
+import 'package:nsd/nsd.dart' as nsd;
+import 'package:pxs_core/pxs_core.dart' hide WebSocket;
+
+/// Serves a [PxsTree] on the network as an OSCQuery device: HTTP for the namespace and values, a WebSocket that pushes the values a
+/// client LISTENs to (and takes OSC), a UDP socket for OSC, and the Bonjour announcement that lets clients find it.
+///
+/// pxs-core decides what the bytes mean and what the answer is; this class owns the sockets, because on a phone they are `dart:io`'s,
+/// under the platform's permissions. Everything runs on the isolate that made the tree (the tree is not thread safe).
+class PxsOscQueryService {
+  PxsOscQueryService(this.tree, {required this.name});
+
+  final PxsTree tree;
+
+  /// The device name clients see (HOST_INFO) and the Bonjour instance name.
+  final String name;
+
+  HttpServer? _http;
+  RawDatagramSocket? _udp;
+  final List<_Client> _clients = [];
+  final Map<String, _Peer> _peers = {};
+  nsd.Registration? _queryRegistration;
+  nsd.Registration? _oscRegistration;
+
+  /// Packets that came from the network, for an application that wants to log them.
+  void Function(Uint8List packet)? onPacket;
+
+  /// Why the Bonjour announcement failed, null when it did not.
+  String? advertiseError;
+
+  bool get running => _http != null;
+  int get httpPort => _http?.port ?? 0;
+  int get oscPort => _udp?.port ?? 0;
+
+  /// The sockets, then (when [advertise]) `_oscjson._tcp` and `_osc._udp` on Bonjour. Ports 0 pick free ones.
+  Future<void> start({int httpPort = 0, int oscPort = 0, bool advertise = true}) async {
+    if (running) return;
+    final http = await HttpServer.bind(InternetAddress.anyIPv6, httpPort, v6Only: false);
+    http.listen(_request, onError: (Object _) {});
+    _http = http;
+    final udp = await RawDatagramSocket.bind(InternetAddress.anyIPv6, oscPort, reuseAddress: false);
+    udp.listen(_datagram);
+    _udp = udp;
+    tree.onOutput = _output;
+    if (advertise) await _advertise();
+  }
+
+  Future<void> _advertise() async {
+    try {
+      _queryRegistration = await nsd.register(nsd.Service(name: name, type: '_oscjson._tcp', port: httpPort));
+      _oscRegistration = await nsd.register(nsd.Service(name: name, type: '_osc._udp', port: oscPort));
+    } on Object catch (e) {
+      // No Bonjour (permission refused, no network): the device still answers to whoever knows its address.
+      advertiseError = '$e';
+      stderr.writeln('pxs_flutter: Bonjour announcement failed: $e');
+    }
+  }
+
+  Future<void> stop() async {
+    if (!running) return;
+    tree.onOutput = null;
+    final q = _queryRegistration, o = _oscRegistration;
+    _queryRegistration = _oscRegistration = null;
+    try {
+      if (q != null) await nsd.unregister(q);
+      if (o != null) await nsd.unregister(o);
+    } on Object {
+      // already gone
+    }
+    for (final c in List.of(_clients)) {
+      await c.socket.close();
+    }
+    _clients.clear();
+    _peers.clear();
+    await _http?.close(force: true);
+    _udp?.close();
+    _http = null;
+    _udp = null;
+  }
+
+  // ---- what the tree says: to the WebSocket listeners and to the UDP peers
+
+  void _output(Uint8List packet) {
+    final List<OscMessage> messages;
+    try {
+      messages = Osc.decode(packet);
+    } on Object {
+      return;
+    }
+    if (messages.isEmpty) return;
+    for (final c in _clients) {
+      if (messages.any((m) => c.listening.contains(m.address))) {
+        try {
+          c.socket.add(packet);
+        } on Object {
+          // the client went
+        }
+      }
+    }
+    final udp = _udp;
+    if (udp != null) {
+      final now = DateTime.now();
+      _peers.removeWhere((_, p) => now.difference(p.last) > const Duration(seconds: 30));
+      for (final p in _peers.values) {
+        udp.send(packet, p.address, p.port);
+      }
+    }
+  }
+
+  // ---- what comes in
+
+  void _datagram(RawSocketEvent event) {
+    if (event != RawSocketEvent.read) return;
+    final udp = _udp;
+    Datagram? d;
+    while (udp != null && (d = udp.receive()) != null) {
+      _peers['${d!.address.address}:${d.port}'] = _Peer(d.address, d.port);
+      _apply(d.data);
+    }
+  }
+
+  void _apply(Uint8List packet) {
+    onPacket?.call(packet);
+    try {
+      tree.applyPacket(packet);
+    } on PxsException {
+      // a malformed packet is refused whole; the network is hostile by default
+    }
+  }
+
+  Future<void> _request(HttpRequest req) async {
+    try {
+      if (WebSocketTransformer.isUpgradeRequest(req)) {
+        await _webSocket(req);
+        return;
+      }
+      final answer = tree.oscQueryAnswer(req.method, req.uri.toString(), name: name, oscPort: oscPort);
+      final res = req.response
+        ..statusCode = answer.status
+        ..headers.set('Access-Control-Allow-Origin', '*');
+      if (answer.body != null) {
+        res
+          ..headers.contentType = ContentType.json
+          ..write(req.uri.query == 'HOST_INFO' ? _hostInfo(answer.body!) : answer.body);
+      }
+      await res.close();
+    } on Object {
+      try {
+        await req.response.close();
+      } on Object {
+        // gone
+      }
+    }
+  }
+
+  /// pxs-core says what the tree knows; the transport is ours, so the WebSocket (the same port as HTTP) and LISTEN are declared here.
+  String _hostInfo(String body) {
+    try {
+      final info = jsonDecode(body) as Map<String, dynamic>;
+      final ext = (info['EXTENSIONS'] as Map<String, dynamic>?) ?? <String, dynamic>{};
+      ext['LISTEN'] = true;
+      info['EXTENSIONS'] = ext;
+      info['WS_PORT'] = httpPort;
+      return jsonEncode(info);
+    } on Object {
+      return body;
+    }
+  }
+
+  Future<void> _webSocket(HttpRequest req) async {
+    final ws = await WebSocketTransformer.upgrade(req);
+    final client = _Client(ws);
+    _clients.add(client);
+    ws.listen(
+      (data) {
+        if (data is String) {
+          final Object? o;
+          try {
+            o = jsonDecode(data);
+          } on FormatException {
+            return;
+          }
+          if (o is! Map) return;
+          final path = o['DATA'];
+          if (path is! String) return;
+          switch (o['COMMAND']) {
+            case 'LISTEN':
+              client.listening.add(path);
+            case 'IGNORE':
+              client.listening.remove(path);
+          }
+        } else if (data is List<int>) {
+          _apply(data is Uint8List ? data : Uint8List.fromList(data));
+        }
+      },
+      onDone: () => _clients.remove(client),
+      onError: (Object _) => _clients.remove(client),
+    );
+  }
+}
+
+class _Client {
+  _Client(this.socket);
+  final WebSocket socket;
+  final Set<String> listening = {};
+}
+
+class _Peer {
+  _Peer(this.address, this.port) : last = DateTime.now();
+  final InternetAddress address;
+  final int port;
+  DateTime last;
+}

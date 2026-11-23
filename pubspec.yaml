@@ -1,0 +1,30 @@
+name: pxs_flutter
+description: "pxs-core for Flutter apps on iOS and Android: the native library, and an OSCQuery server (HTTP, WebSocket, UDP) with Bonjour around a pxs-core address space."
+version: 0.1.0
+publish_to: none
+repository: https://github.com/PixelStereo/pxs-flutter
+
+environment:
+  sdk: ^3.8.0
+  flutter: '>=3.3.0'
+
+dependencies:
+  flutter:
+    sdk: flutter
+  nsd: ^5.0.1
+  pxs_core:
+    git:
+      url: https://github.com/PixelStereo/pxs-core.git
+      path: dart
+      ref: v0.9.1
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^6.0.0
+
+flutter:
+  plugin:
+    platforms:
+      ios:
+        pluginClass: PxsFlutterPlugin
