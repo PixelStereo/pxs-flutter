@@ -16,7 +16,7 @@ dependencies:
     git:
       url: https://github.com/PixelStereo/pxs-core.git
       path: dart
-      ref: v0.9.1
+      ref: v0.10.0
 
 dev_dependencies:
   flutter_test:
