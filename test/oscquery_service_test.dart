@@ -118,6 +118,18 @@ void main() {
     await ws.close();
   });
 
+  test('a client is told when the namespace changed', () async {
+    final ws = await WebSocket.connect('ws://127.0.0.1:${service.httpPort}/');
+    final told = Completer<String>();
+    ws.listen((d) {
+      if (d is String && !told.isCompleted) told.complete(d);
+    });
+    await Future<void>.delayed(const Duration(milliseconds: 100));
+    service.notifyStructureChanged();
+    expect(await told.future.timeout(const Duration(seconds: 3)), contains('PATH_CHANGED'));
+    await ws.close();
+  });
+
   _udpTests();
 
   test('a malformed packet is refused without harm', () async {
