@@ -1,0 +1,99 @@
+// SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-PixelStereo-Commercial
+@TestOn('mac-os || linux')
+library;
+
+import 'dart:async';
+import 'dart:io';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:pxs_flutter/pxs_flutter.dart';
+
+Future<void> until(bool Function() ok, {Duration timeout = const Duration(seconds: 6)}) async {
+  final end = DateTime.now().add(timeout);
+  while (!ok()) {
+    if (DateTime.now().isAfter(end)) fail('timed out');
+    await Future<void>.delayed(const Duration(milliseconds: 20));
+  }
+}
+
+void main() {
+  late PxsTree tree;
+  late PxsOscQueryService service;
+  late PxsOscQueryClient client;
+  var level = 0.4;
+  var blend = 'add';
+  final started = <String>[];
+
+  setUpAll(() => Pxs.open(path: Platform.environment['PXS_C_LIBRARY'] ?? 'libpxs_c.dylib'));
+
+  setUp(() async {
+    level = 0.4;
+    blend = 'add';
+    started.clear();
+    tree = PxsTree();
+    tree.addParameter('/mix/level', ParameterType.float, label: 'Level', min: 0, max: 2, get: () => level, set: (v) => level = (v as num).toDouble());
+    tree.addParameter('/mix/blend', ParameterType.choice, choices: ['normal', 'add', 'screen'], get: () => blend, set: (v) => blend = '$v');
+    tree.addAction('/mix/start', 'N', (_) {
+      started.add('start');
+      return true;
+    });
+    service = PxsOscQueryService(tree, name: 'Test device');
+    await service.start(advertise: false);
+    client = PxsOscQueryClient();
+  });
+
+  tearDown(() async {
+    client.dispose();
+    await service.stop();
+    tree.dispose();
+  });
+
+  test('the namespace is read, and a parameter is understood the way pxs-core says it', () async {
+    await client.open('127.0.0.1', service.httpPort);
+    await until(() => client.ready);
+    expect(client.hostName, 'Test device');
+    final level = client.tree.node('/mix/level')!;
+    expect(level.hasValue, isTrue);
+    expect(level.value, [0.4]);
+    expect(level.param!.type, 'float');
+    expect(level.param!.max, 2);
+    expect(client.tree.node('/mix/blend')!.param!.choices, ['normal', 'add', 'screen']);
+    expect(client.tree.node('/mix/start')!.kind, 'action');
+    expect(client.tree.node('/mix')!.isContainer, isTrue);
+  });
+
+  test('a write reaches the device, an action too, and what is not writable is refused', () async {
+    await client.open('127.0.0.1', service.httpPort);
+    await until(() => client.ready);
+    expect(client.write('/mix/level', [1.25]), isTrue);
+    await until(() => level == 1.25);
+    expect(client.tree.node('/mix/level')!.value, [1.25]);
+    expect(client.write('/mix/blend', ['screen']), isTrue);
+    await until(() => blend == 'screen');
+    expect(client.write('/mix/start', []), isTrue);
+    await until(() => started.length == 1);
+    expect(client.write('/nothing', [1]), isFalse);
+    expect(client.write('/mix/level', [1, 2]), isFalse); // one argument only
+  });
+
+  test('what the device changes is told to a client that listens', () async {
+    final seen = <String>[];
+    client.onValue = (path, value) => seen.add('$path=$value');
+    await client.open('127.0.0.1', service.httpPort);
+    await until(() => client.ready);
+    client.listen('/mix/level');
+    await until(() => client.tree.node('/mix/level')!.value.isNotEmpty);
+    level = 0.9;
+    tree.changed('/mix/level');
+    await until(() => client.tree.node('/mix/level')!.value.first == 0.9);
+    expect(seen, isNotEmpty);
+  });
+
+  test('a device that is not there fails, with a reason', () async {
+    final failed = Completer<String>();
+    client.onFailed = failed.complete;
+    await client.open('127.0.0.1', 1);
+    expect(await failed.future.timeout(const Duration(seconds: 8)), contains('Cannot reach'));
+    expect(client.state, PxsClientState.failed);
+  });
+}
