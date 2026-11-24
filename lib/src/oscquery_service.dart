@@ -35,6 +35,9 @@ class PxsOscQueryService {
   String? advertiseError;
 
   bool get running => _http != null;
+
+  /// The name Bonjour gave the announcement (it may differ from [name] when another device has it), null before or without an announcement.
+  String? get announcedName => _queryRegistration?.service.name;
   int get httpPort => _http?.port ?? 0;
   int get oscPort => _udp?.port ?? 0;
 
@@ -82,6 +85,18 @@ class PxsOscQueryService {
     _udp?.close();
     _http = null;
     _udp = null;
+  }
+
+  /// The namespace changed (nodes made or removed): every client is told to read it again (`PATH_CHANGED`).
+  void notifyStructureChanged() {
+    final message = jsonEncode({'COMMAND': 'PATH_CHANGED', 'DATA': '/'});
+    for (final c in _clients) {
+      try {
+        c.socket.add(message);
+      } on Object {
+        // the client went
+      }
+    }
   }
 
   // ---- what the tree says: to the WebSocket listeners and to the UDP peers

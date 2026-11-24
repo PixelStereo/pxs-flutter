@@ -5,6 +5,7 @@
 | | |
 |---|---|
 | **Native library** | pxs-core's C interface built from source (`third_party/pxs-core`, a submodule pinned by tag) and linked into the app: a static library on iOS (`Pxs.open()` finds it in the process), `libpxs_c.so` on Android (to come). |
+| **`PxsOscQueryClient`** | the other way round: reads a device's namespace over HTTP into pxs-core's remote tree (`PxsRemoteTree`: what a node is, a parameter's range and default, decided by pxs-core), follows its values (WebSocket `LISTEN`, or polling), and writes OSC over UDP. A reset is writing the node's `DEFAULT_VALUE`. |
 | **`PxsOscQueryService`** | serves a `PxsTree` as an OSCQuery device: HTTP (namespace, `?VALUE`, `HOST_INFO`), a WebSocket that pushes what a client `LISTEN`s to and takes OSC, UDP for OSC, and the Bonjour announcement (`_oscjson._tcp`, `_osc._udp`). |
 
 The Dart bindings stay in pxs-core (`dart/`, generated from the C header and checked by its CI); this package re-exports them.

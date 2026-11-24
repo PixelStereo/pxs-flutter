@@ -3,5 +3,6 @@
 export 'package:pxs_core/pxs_core.dart' hide WebSocket;
 
 export 'src/discovery.dart';
+export 'src/oscquery_client.dart';
 export 'src/oscquery_service.dart';
 export 'src/udp.dart';
