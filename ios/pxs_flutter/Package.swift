@@ -4,7 +4,7 @@ import PackageDescription
 
 let core = [
     "c_api.cpp", "osc_codec.cpp", "osc_names.cpp", "dmx_frame.cpp", "midi_message.cpp", "value.cpp",
-    "tree.cpp", "tree_parameter.cpp", "tree_osc_bridge.cpp", "tree_oscquery.cpp", "tree_oscquery_server.cpp", "tree_preset.cpp",
+    "tree.cpp", "tree_parameter.cpp", "tree_osc_bridge.cpp", "tree_oscquery.cpp", "tree_oscquery_server.cpp", "tree_preset.cpp", "tree_remote.cpp",
     "websocket_frame.cpp", "detail/sha1.cpp", "detail/base64.cpp",
 ].map { "pxs-core/src/\($0)" }
 
