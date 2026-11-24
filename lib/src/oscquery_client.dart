@@ -55,7 +55,7 @@ class PxsOscQueryClient {
     _listening.clear();
     _refreshing = false;
     _polling = false;
-    tree.load('{}');
+    tree.clear();
     _pushes = false;
     state = PxsClientState.idle;
   }
@@ -282,40 +282,44 @@ class PxsOscQueryClient {
   /// The type tags of a node's arguments (the brackets of an array not counted).
   static List<String> _tags(String type) => [for (final c in type.split('')) if (c != '[' && c != ']') c];
 
+  /// The OSC message that writes [values] to a node of OSC type tags [type] at [path]: its type tags and arguments, each written as the node's tag
+  /// says (a switch as T or F, a number as the float or the whole number it is). null: [values] do not fit the node's arguments.
+  static ({String types, List<Object?> args})? message(String type, List<dynamic> values) {
+    if (type == 'N') return (types: 'N', args: const [null]);
+    final tags = _tags(type);
+    if (values.length != tags.length) return null;
+    final types = StringBuffer();
+    final args = <Object?>[];
+    for (var k = 0; k < tags.length; k++) {
+      final tag = tags[k];
+      final v = values[k];
+      if (tag == 'T' || tag == 'F') {
+        final on = v is bool ? v : (v is num && v != 0);
+        types.write(on ? 'T' : 'F');
+        args.add(on);
+      } else if (tag == 's') {
+        types.write('s');
+        args.add('${v ?? ''}');
+      } else if (tag == 'i' || tag == 'h') {
+        types.write(tag);
+        args.add(v is num ? v.round() : 0);
+      } else {
+        types.write(tag);
+        args.add(v is num ? v.toDouble() : 0.0);
+      }
+    }
+    return (types: types.toString(), args: args);
+  }
+
   /// Writes a parameter as OSC over UDP. false: not ready, not writable, or not sent. A reset is writing the node's DEFAULT_VALUE.
   bool write(String path, List<dynamic> values) {
     final n = tree.node(path);
     final addr = address;
     if (state != PxsClientState.ready || n == null || n.type.isEmpty || addr == null || oscPort == 0) return false;
     if (n.access != 0 && n.access & 2 == 0) return false;
-    final tags = _tags(n.type);
-    if (n.type != 'N' && values.length != tags.length) return false;
-    final types = StringBuffer();
-    final args = <Object?>[];
-    if (n.type == 'N') {
-      types.write('N');
-      args.add(null);
-    } else {
-      for (var k = 0; k < tags.length; k++) {
-        final tag = tags[k];
-        final v = values[k];
-        if (tag == 'T' || tag == 'F') {
-          final on = v is bool ? v : (v is num && v != 0);
-          types.write(on ? 'T' : 'F');
-          args.add(on);
-        } else if (tag == 's') {
-          types.write('s');
-          args.add('${v ?? ''}');
-        } else if (tag == 'i' || tag == 'h') {
-          types.write(tag);
-          args.add(v is num ? v.round() : 0);
-        } else {
-          types.write(tag);
-          args.add(v is num ? v.toDouble() : 0.0);
-        }
-      }
-    }
-    final sent = PxsUdpSender.shared.sendMessage(n.path, types.toString(), args, addr, oscPort);
+    final m = message(n.type, values);
+    if (m == null) return false;
+    final sent = PxsUdpSender.shared.sendMessage(n.path, m.types, m.args, addr, oscPort);
     if (sent && n.access & 1 != 0) tree.setValue(path, values); // what it holds now, as far as this client knows
     return sent;
   }
