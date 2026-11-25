@@ -4,9 +4,31 @@
 
 static void *const kSymbols[] = {
     reinterpret_cast<void *>(&pxs_api_version),
+    reinterpret_cast<void *>(&pxs_curve_at),
     reinterpret_cast<void *>(&pxs_dmx_decode),
     reinterpret_cast<void *>(&pxs_dmx_encode),
+    reinterpret_cast<void *>(&pxs_filter_about),
+    reinterpret_cast<void *>(&pxs_filter_chain_curve_input),
+    reinterpret_cast<void *>(&pxs_filter_chain_free),
+    reinterpret_cast<void *>(&pxs_filter_chain_input),
+    reinterpret_cast<void *>(&pxs_filter_chain_level),
+    reinterpret_cast<void *>(&pxs_filter_chain_new),
+    reinterpret_cast<void *>(&pxs_filter_chain_reset),
+    reinterpret_cast<void *>(&pxs_filter_chain_stage_outputs),
+    reinterpret_cast<void *>(&pxs_filter_chain_step),
+    reinterpret_cast<void *>(&pxs_filter_count),
+    reinterpret_cast<void *>(&pxs_filter_from_key),
+    reinterpret_cast<void *>(&pxs_filter_group),
+    reinterpret_cast<void *>(&pxs_filter_key),
+    reinterpret_cast<void *>(&pxs_filter_name),
+    reinterpret_cast<void *>(&pxs_filter_setting_of),
     reinterpret_cast<void *>(&pxs_free),
+    reinterpret_cast<void *>(&pxs_math_op_apply),
+    reinterpret_cast<void *>(&pxs_math_op_count),
+    reinterpret_cast<void *>(&pxs_math_op_from_key),
+    reinterpret_cast<void *>(&pxs_math_op_key),
+    reinterpret_cast<void *>(&pxs_math_op_name),
+    reinterpret_cast<void *>(&pxs_math_op_uses_value),
     reinterpret_cast<void *>(&pxs_midi_build),
     reinterpret_cast<void *>(&pxs_midi_parse),
     reinterpret_cast<void *>(&pxs_osc_decode),
@@ -18,6 +40,9 @@ static void *const kSymbols[] = {
     reinterpret_cast<void *>(&pxs_osc_packet_count),
     reinterpret_cast<void *>(&pxs_osc_packet_free),
     reinterpret_cast<void *>(&pxs_oscquery_answer),
+    reinterpret_cast<void *>(&pxs_physics_clamp),
+    reinterpret_cast<void *>(&pxs_physics_defaults),
+    reinterpret_cast<void *>(&pxs_physics_step),
     reinterpret_cast<void *>(&pxs_preset_capture),
     reinterpret_cast<void *>(&pxs_preset_recall),
     reinterpret_cast<void *>(&pxs_remote_clear),
@@ -45,6 +70,6 @@ static void *const kSymbols[] = {
 };
 
 extern "C" void *const *pxs_flutter_keep(int *count) {
-    *count = 39;
+    *count = 64;
     return kSymbols;
 }
