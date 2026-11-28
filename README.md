@@ -21,6 +21,10 @@ await service.start();                                   // HTTP + WebSocket + U
 
 An iOS app needs, in its `Info.plist`: `NSLocalNetworkUsageDescription` and `NSBonjourServices` (`_oscjson._tcp`, `_osc._udp`).
 
+## Selecting a device parameter
+
+Use `PxsDeviceTargetPicker` with `PxsTargetDevice.oscQuery` for a discovered namespace, or supply the configured paths of an OSC, MIDI, or DMX device. The callback returns the device ID and the full path. The host application can save that pair in an interaction or use its device transport to send a value.
+
 ## Developing
 
 ```sh
