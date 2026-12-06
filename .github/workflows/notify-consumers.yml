@@ -1,0 +1,27 @@
+name: Notify pxs-flutter consumers
+
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
+
+permissions: {}
+
+jobs:
+  notify:
+    if: github.event.workflow_run.event == 'push' && github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        repository: [PixelStereo/OMTCam, PixelStereo/OSCQontrol]
+    steps:
+      - name: Trigger the consumer update workflow
+        env:
+          GH_TOKEN: ${{ secrets.PXS_CONSUMER_DISPATCH_TOKEN }}
+          CONSUMER_REPOSITORY: ${{ matrix.repository }}
+        shell: bash
+        run: |
+          : "${GH_TOKEN:?Set PXS_CONSUMER_DISPATCH_TOKEN with Actions write access to the consumer repositories}"
+          gh workflow run track-pxs-flutter.yml --repo "$CONSUMER_REPOSITORY" --ref main
