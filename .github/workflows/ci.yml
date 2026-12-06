@@ -1,0 +1,34 @@
+name: CI
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  flutter:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+          persist-credentials: false
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+      - name: Build the C library at the pinned revision
+        run: |
+          cmake -S third_party/pxs-core -B "$RUNNER_TEMP/pxs" -DCMAKE_BUILD_TYPE=Release -DPXS_CORE_BUILD_SHARED_C=ON -DPXS_CORE_BUILD_TESTS=OFF
+          cmake --build "$RUNNER_TEMP/pxs" --target pxs_c --parallel
+      - name: Check iOS symbol table
+        run: |
+          python3 tool/gen_keep.py
+          git diff --exit-code -- ios/pxs_flutter/Sources/PxsCoreNative/pxs_flutter_keep.cpp
+      - run: flutter pub get
+      - run: flutter analyze --no-fatal-infos
+      - run: flutter test
+        env:
+          PXS_C_LIBRARY: ${{ runner.temp }}/pxs/libpxs_c.dylib

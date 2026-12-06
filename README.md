@@ -4,11 +4,11 @@
 
 | | |
 |---|---|
-| **Native library** | pxs-core's C interface built from source (`third_party/pxs-core`, a submodule pinned by tag) and linked into the app: a static library on iOS (`Pxs.open()` finds it in the process), `libpxs_c.so` on Android (to come). |
+| **Native library** | pxs-core's C interface built from source (`third_party/pxs-core`, a submodule pinned to a commit on main) and linked into the app: a static library on iOS (`Pxs.open()` finds it in the process), `libpxs_c.so` on Android (to come). |
 | **`PxsOscQueryClient`** | the other way round: reads a device's namespace over HTTP into pxs-core's remote tree (`PxsRemoteTree`: what a node is, a parameter's range and default, decided by pxs-core), follows its values (WebSocket `LISTEN`, or polling), and writes OSC over UDP. A reset is writing the node's `DEFAULT_VALUE`. |
 | **`PxsOscQueryService`** | serves a `PxsTree` as an OSCQuery device: HTTP (namespace, `?VALUE`, `HOST_INFO`), a WebSocket that pushes what a client `LISTEN`s to and takes OSC, UDP for OSC, and the Bonjour announcement (`_oscjson._tcp`, `_osc._udp`). |
 
-The Dart bindings stay in pxs-core (`dart/`, generated from the C header and checked by its CI); this package re-exports them.
+The Dart bindings come from `third_party/pxs-core/dart`, the same checkout that provides the native C library. This package re-exports the bindings.
 
 ```dart
 Pxs.open();                                              // iOS: the library is in the process
@@ -28,13 +28,14 @@ Use `PxsDeviceTargetPicker` with `PxsTargetDevice.oscQuery` for a discovered nam
 ## Developing
 
 ```sh
-git submodule update --init
+git submodule update --init --recursive
+flutter pub get
 cmake -S third_party/pxs-core -B /tmp/pxs -DPXS_CORE_BUILD_SHARED_C=ON && cmake --build /tmp/pxs --target pxs_c
 PXS_C_LIBRARY=/tmp/pxs/libpxs_c.dylib flutter test
 python3 tool/gen_keep.py            # after updating pxs-core: regenerates the table that keeps the C functions linked on iOS
 ```
 
-`pubspec_overrides.yaml` (not committed) points `pxs_core` at a sibling checkout.
+Renovate proposes updates to the pxs-core gitlink from `main`. If the C API changes, include the regenerated iOS symbol table in the same PR.
 
 ## License
 
