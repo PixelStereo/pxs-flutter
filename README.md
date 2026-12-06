@@ -35,7 +35,7 @@ PXS_C_LIBRARY=/tmp/pxs/libpxs_c.dylib flutter test
 python3 tool/gen_keep.py            # after updating pxs-core: regenerates the table that keeps the C functions linked on iOS
 ```
 
-Renovate proposes updates to the pxs-core gitlink from `main`. If the C API changes, include the regenerated iOS symbol table in the same PR.
+After successful CI on `pxs-core/main`, the PixelStereo Dependency Bot proposes updates to the pxs-core submodule commit. If the C API changes, include the regenerated iOS symbol table in the same PR.
 
 ## License
 
