@@ -13,10 +13,7 @@ dependencies:
     sdk: flutter
   nsd: ^5.0.1
   pxs_core:
-    git:
-      url: https://github.com/PixelStereo/pxs-core.git
-      path: dart
-      ref: v0.18.0
+    path: third_party/pxs-core/dart
 
 dev_dependencies:
   flutter_test:
