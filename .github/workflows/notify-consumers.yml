@@ -15,13 +15,21 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        repository: [PixelStereo/OMTCam, PixelStereo/OSCQontrol]
+        repository: [OMTCam, OSCQontrol]
     steps:
+      - name: Create a dispatch token
+        id: app-dispatch
+        uses: actions/create-github-app-token@v2
+        with:
+          app-id: '6087098'
+          private-key: ${{ secrets.PXS_DEPENDENCY_APP_PRIVATE_KEY }}
+          owner: PixelStereo
+          repositories: ${{ matrix.repository }}
+          permission-actions: write
       - name: Trigger the consumer update workflow
         env:
-          GH_TOKEN: ${{ secrets.PXS_CONSUMER_DISPATCH_TOKEN }}
-          CONSUMER_REPOSITORY: ${{ matrix.repository }}
+          GH_TOKEN: ${{ steps.app-dispatch.outputs.token }}
+          CONSUMER_REPOSITORY: PixelStereo/${{ matrix.repository }}
         shell: bash
         run: |
-          : "${GH_TOKEN:?Set PXS_CONSUMER_DISPATCH_TOKEN with Actions write access to the consumer repositories}"
           gh workflow run track-pxs-flutter.yml --repo "$CONSUMER_REPOSITORY" --ref main
