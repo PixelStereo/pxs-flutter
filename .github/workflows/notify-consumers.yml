@@ -15,7 +15,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        repository: [OMTCam, OSCQontrol]
+        repository: [OSCQontrol]
     steps:
       - name: Create a dispatch token
         id: app-dispatch
