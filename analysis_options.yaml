@@ -5,3 +5,6 @@ analyzer:
     - third_party/**
     - build/**
     - ios/**
+    - windows/**
+    - macos/**
+    - linux/**

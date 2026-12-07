@@ -23,6 +23,24 @@ static void *const kSymbols[] = {
     reinterpret_cast<void *>(&pxs_filter_name),
     reinterpret_cast<void *>(&pxs_filter_setting_of),
     reinterpret_cast<void *>(&pxs_free),
+    reinterpret_cast<void *>(&pxs_interactions_dropped),
+    reinterpret_cast<void *>(&pxs_interactions_feed),
+    reinterpret_cast<void *>(&pxs_interactions_feed_control),
+    reinterpret_cast<void *>(&pxs_interactions_free),
+    reinterpret_cast<void *>(&pxs_interactions_levels),
+    reinterpret_cast<void *>(&pxs_interactions_load),
+    reinterpret_cast<void *>(&pxs_interactions_new),
+    reinterpret_cast<void *>(&pxs_interactions_osc_claimed),
+    reinterpret_cast<void *>(&pxs_interactions_output),
+    reinterpret_cast<void *>(&pxs_interactions_remove),
+    reinterpret_cast<void *>(&pxs_interactions_reset),
+    reinterpret_cast<void *>(&pxs_interactions_save),
+    reinterpret_cast<void *>(&pxs_interactions_set),
+    reinterpret_cast<void *>(&pxs_interactions_set_graph),
+    reinterpret_cast<void *>(&pxs_interactions_set_learning),
+    reinterpret_cast<void *>(&pxs_interactions_step),
+    reinterpret_cast<void *>(&pxs_interactions_take_learned),
+    reinterpret_cast<void *>(&pxs_interactions_wants_midi),
     reinterpret_cast<void *>(&pxs_math_op_apply),
     reinterpret_cast<void *>(&pxs_math_op_count),
     reinterpret_cast<void *>(&pxs_math_op_from_key),
@@ -70,6 +88,6 @@ static void *const kSymbols[] = {
 };
 
 extern "C" void *const *pxs_flutter_keep(int *count) {
-    *count = 64;
+    *count = 82;
     return kSymbols;
 }

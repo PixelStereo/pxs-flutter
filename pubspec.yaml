@@ -25,3 +25,9 @@ flutter:
     platforms:
       ios:
         pluginClass: PxsFlutterPlugin
+      macos:
+        pluginClass: PxsFlutterPlugin
+      linux:
+        ffiPlugin: true
+      windows:
+        ffiPlugin: true
