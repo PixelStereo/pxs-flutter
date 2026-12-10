@@ -1,6 +1,6 @@
 # pxs-flutter
 
-[pxs-core](https://github.com/PixelStereo/pxs-core) for Flutter applications on iOS, macOS, Windows and Linux (Android to come).
+[pxs-core](https://github.com/PixelStereo/pxs-core) for Flutter applications on iOS, macOS, Windows and Linux (Android to come). [OSCQontrol](https://github.com/PixelStereo/OSCQontrol) is built on it.
 
 | | |
 |---|---|
