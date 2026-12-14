@@ -3,11 +3,15 @@
 import PackageDescription
 
 let core = [
-    "c_api.cpp", "osc_codec.cpp", "osc_names.cpp", "dmx_frame.cpp", "midi_message.cpp", "value.cpp",
-    "tree.cpp", "tree_bind.cpp", "tree_structure.cpp", "tree_dispatch.cpp", "tree_parameter.cpp", "tree_parameter_binding.cpp",
-    "tree_osc_bridge.cpp", "tree_oscquery.cpp", "tree_oscquery_server.cpp", "tree_preset.cpp", "tree_remote.cpp",
-    "websocket_frame.cpp", "detail/sha1.cpp", "detail/base64.cpp", "timeline.cpp", "filter.cpp", "physics.cpp",
-    "interaction.cpp", "interaction_json.cpp", "interaction_graph.cpp", "interaction_runner.cpp",
+    "c/core.cpp", "c/dmx.cpp", "c/filter.cpp", "c/interaction.cpp", "c/midi.cpp", "c/osc.cpp", "c/physics.cpp",
+    "c/tree.cpp", "c/websocket.cpp", "detail/base64.cpp", "detail/sha1.cpp", "dmx_frame.cpp", "dmx_sources.cpp",
+    "filter.cpp", "interaction.cpp", "interaction_describe.cpp", "interaction_graph.cpp", "interaction_host.cpp",
+    "interaction_json.cpp", "interaction_runner.cpp", "interaction_runner_graph.cpp", "interaction_runner_step.cpp",
+    "midi_message.cpp", "osc_codec.cpp", "osc_names.cpp", "oscquery_answer.cpp", "oscquery_client.cpp",
+    "oscquery_description.cpp", "oscquery_remote.cpp", "oscquery_server.cpp", "physics.cpp", "timeline.cpp",
+    "tree.cpp", "tree_bind.cpp", "tree_dispatch.cpp", "tree_osc_bridge.cpp", "tree_parameter.cpp",
+    "tree_parameter_binding.cpp", "tree_preset.cpp", "tree_preset_library.cpp", "tree_structure.cpp", "value.cpp",
+    "websocket_frame.cpp",
 ].map { "pxs-core/src/\($0)" }
 
 let package = Package(
