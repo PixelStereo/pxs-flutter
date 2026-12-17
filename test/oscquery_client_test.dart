@@ -37,6 +37,10 @@ void main() {
       started.add('start');
       return true;
     });
+    tree.addAction('/mix/fire', '', (_) {
+      started.add('fire');
+      return true;
+    });
     service = PxsOscQueryService(tree, name: 'Test device');
     await service.start(advertise: false);
     client = PxsOscQueryClient();
@@ -72,6 +76,9 @@ void main() {
     await until(() => blend == 'screen');
     expect(client.write('/mix/start', []), isTrue);
     await until(() => started.length == 1);
+    expect(client.write('/mix/fire', []), isTrue); // an action with no type: no argument goes out
+    await until(() => started.contains('fire'));
+    expect(client.write('/mix/fire', [1]), isFalse); // it takes no argument
     expect(client.write('/nothing', [1]), isFalse);
     expect(client.write('/mix/level', [1, 2]), isFalse); // one argument only
   });

@@ -315,8 +315,14 @@ class PxsOscQueryClient {
   bool write(String path, List<dynamic> values) {
     final n = tree.node(path);
     final addr = address;
-    if (state != PxsClientState.ready || n == null || n.type.isEmpty || addr == null || oscPort == 0) return false;
+    if (state != PxsClientState.ready || n == null || addr == null || oscPort == 0) return false;
     if (n.access != 0 && n.access & 2 == 0) return false;
+    if (n.kind == 'action') {
+      // An action has no type and no value: the message goes out with no argument, which is all it is.
+      if (values.isNotEmpty) return false;
+      return PxsUdpSender.shared.sendMessage(n.path, '', const [], addr, oscPort);
+    }
+    if (n.type.isEmpty) return false;
     final m = message(n.type, values);
     if (m == null) return false;
     final sent = PxsUdpSender.shared.sendMessage(n.path, m.types, m.args, addr, oscPort);
