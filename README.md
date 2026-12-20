@@ -21,6 +21,16 @@ await service.start();                                   // HTTP + WebSocket + U
 
 An iOS app needs, in its `Info.plist`: `NSLocalNetworkUsageDescription` and `NSBonjourServices` (`_oscjson._tcp`, `_osc._udp`).
 
+## The shared widgets
+
+`PxsUiView` shows pxs-core's widgets (`pxs::ui`): pointers, wheel, keyboard, text entry, menus and the colour sheet. The application owns the values. The interface is provisional.
+
+```dart
+final controls = PxsUiController(onEvent: (event) { /* after an edit, read controls.values(event.control) */ });
+final knob = controls.add(PxsUiKind.knob, label: 'Position');
+PxsUiView(controller: controls, onLayout: (size) => controls.setBounds(knob, const Rect.fromLTWH(0, 0, 90, 130)));
+```
+
 ## Selecting a device parameter
 
 Use `PxsDeviceTargetPicker` with `PxsTargetDevice.oscQuery` for a discovered namespace, or supply the configured paths of an OSC, MIDI, or DMX device. The callback returns the device ID and the full path. The host application can save that pair in an interaction or use its device transport to send a value.

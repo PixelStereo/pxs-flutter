@@ -1,0 +1,114 @@
+// SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-PixelStereo-Commercial
+import 'dart:io';
+
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:pxs_flutter/pxs_flutter.dart';
+
+void main() {
+  setUpAll(() => Pxs.open(path: Platform.environment['PXS_C_LIBRARY']));
+
+  testWidgets('pointers, keys and typing reach the controls, and they paint', (tester) async {
+    final events = <PxsUiEvent>[];
+    final c = PxsUiController(onEvent: events.add);
+    final knob = c.add(PxsUiKind.knob, label: 'Position');
+    final toggle = c.add(PxsUiKind.toggle, label: 'Freeze');
+    final menu = c.add(PxsUiKind.choiceMenu, label: 'Mode');
+    final meter = c.add(PxsUiKind.meter);
+    c.ui.setChoices(menu, ['Time', 'Ratio']);
+    c.setValues(knob, [0.5]);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Align(
+          alignment: Alignment.topLeft,
+          child: SizedBox(
+            width: 420,
+            height: 130,
+            child: PxsUiView(
+              controller: c,
+              onLayout: (_) {
+                c.setBounds(knob, const Rect.fromLTWH(0, 0, 90, 130));
+                c.setBounds(toggle, const Rect.fromLTWH(100, 0, 120, 60));
+                c.setBounds(menu, const Rect.fromLTWH(230, 0, 120, 56));
+                c.setBounds(meter, const Rect.fromLTWH(370, 0, 30, 130));
+              },
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pump(const Duration(milliseconds: 50)); // the meter keeps the clock running
+    expect(tester.takeException(), isNull);
+
+    await tester.dragFrom(const Offset(45, 40), const Offset(0, -40));
+    expect(c.values(knob).first, greaterThan(0.5));
+    final edits = [
+      for (final e in events)
+        if (e.kind == PxsUiEventKind.edit) PxsUiEdit.values[e.value],
+    ];
+    expect(edits.first, PxsUiEdit.begin);
+    expect(edits.last, PxsUiEdit.end);
+
+    await tester.pump(const Duration(seconds: 1));
+    await tester.tapAt(const Offset(160, 35));
+    expect(c.values(toggle), [1]);
+
+    await tester.pump(const Duration(seconds: 1));
+    await tester.sendKeyEvent(LogicalKeyboardKey.space);
+    expect(c.values(toggle), [0]);
+
+    await tester.tapAt(const Offset(290, 38));
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+    await tester.tap(find.text('Ratio').last, warnIfMissed: false);
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+    expect(c.values(menu), [1]);
+
+    // a tap on the knob's value types it
+    final (x, y, w, h) = c.ui.textRect(knob);
+    await tester.tapAt(Offset(x + w / 2, y + h / 2));
+    await tester.pump();
+    await tester.pump();
+    expect(find.byType(TextField), findsOneWidget);
+    await tester.enterText(find.byType(TextField), '0.25');
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await tester.pump();
+    expect(c.values(knob).first, 0.25);
+    expect(find.byType(TextField), findsNothing);
+
+    await tester.pumpWidget(const SizedBox());
+    c.dispose();
+  });
+
+  testWidgets('a swatch opens the shared picker, and keeps what was picked', (tester) async {
+    final c = PxsUiController();
+    final swatch = c.add(PxsUiKind.colorSwatch, label: 'Colour');
+    c.setValues(swatch, [1, 0, 0]);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Align(
+          alignment: Alignment.topLeft,
+          child: SizedBox(
+            width: 120,
+            height: 60,
+            child: PxsUiView(controller: c, onLayout: (size) => c.setBounds(swatch, Offset.zero & size)),
+          ),
+        ),
+      ),
+    );
+    await tester.tapAt(const Offset(60, 40));
+    await tester.pumpAndSettle();
+    final picker = find.descendant(of: find.byType(AlertDialog), matching: find.byType(PxsUiView));
+    expect(picker, findsOneWidget);
+    await tester.tapAt(tester.getCenter(picker));
+    await tester.tap(find.text('OK'));
+    await tester.pumpAndSettle();
+    expect(c.values(swatch), isNot([1.0, 0.0, 0.0]));
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox());
+    c.dispose();
+  });
+}

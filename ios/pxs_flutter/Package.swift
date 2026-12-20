@@ -4,13 +4,14 @@ import PackageDescription
 
 let core = [
     "c/core.cpp", "c/dmx.cpp", "c/filter.cpp", "c/interaction.cpp", "c/midi.cpp", "c/osc.cpp", "c/physics.cpp",
-    "c/tree.cpp", "c/websocket.cpp", "detail/base64.cpp", "detail/sha1.cpp", "dmx_frame.cpp", "dmx_sources.cpp",
+    "c/tree.cpp", "c/ui.cpp", "c/websocket.cpp", "detail/base64.cpp", "detail/sha1.cpp", "dmx_frame.cpp", "dmx_sources.cpp",
     "filter.cpp", "interaction.cpp", "interaction_describe.cpp", "interaction_graph.cpp", "interaction_host.cpp",
     "interaction_json.cpp", "interaction_runner.cpp", "interaction_runner_graph.cpp", "interaction_runner_step.cpp",
     "midi_message.cpp", "osc_codec.cpp", "osc_names.cpp", "oscquery_answer.cpp", "oscquery_client.cpp",
     "oscquery_description.cpp", "oscquery_remote.cpp", "oscquery_server.cpp", "physics.cpp", "timeline.cpp",
     "tree.cpp", "tree_bind.cpp", "tree_dispatch.cpp", "tree_osc_bridge.cpp", "tree_parameter.cpp",
-    "tree_parameter_binding.cpp", "tree_preset.cpp", "tree_preset_library.cpp", "tree_structure.cpp", "value.cpp",
+    "tree_parameter_binding.cpp", "tree_preset.cpp", "tree_preset_library.cpp", "tree_structure.cpp", "ui/choices.cpp", "ui/color.cpp", "ui/controls.cpp", "ui/draw.cpp", "ui/multi.cpp", "ui/paint.cpp",
+    "ui/surface.cpp", "ui/theme.cpp", "ui/values.cpp", "value.cpp",
     "websocket_frame.cpp",
 ].map { "pxs-core/src/\($0)" }
 

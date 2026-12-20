@@ -8,3 +8,6 @@ export 'src/oscquery_service.dart';
 export 'src/udp.dart';
 
 export 'src/device_target_picker.dart';
+
+export 'src/ui_painter.dart';
+export 'src/ui_view.dart';
