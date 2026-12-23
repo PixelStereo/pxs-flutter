@@ -23,7 +23,7 @@ class PxsUiController extends ChangeNotifier {
 
   final Map<int, Rect> _bounds = {}; // in the order added: the order drawn
   final Map<int, dart_ui.Picture> _pictures = {};
-  bool _all = true;
+  bool _all = true, _disposed = false;
 
   int add(PxsUiKind kind, {String? label}) {
     final id = ui.add(kind, label: label);
@@ -76,8 +76,18 @@ class PxsUiController extends ChangeNotifier {
     }
   }
 
+  // The events since the last call, to the application
+  void _tell() {
+    if (_disposed) return;
+    for (final event in ui.takeEvents()) {
+      onEvent?.call(event);
+      if (_disposed) return;
+    }
+  }
+
   @override
   void dispose() {
+    _disposed = true;
     for (final picture in _pictures.values) {
       picture.dispose();
     }
@@ -111,6 +121,7 @@ class _PxsUiViewState extends State<PxsUiView> with SingleTickerProviderStateMix
   int? _typing; // the control whose value is being typed
   Rect _typingRect = Rect.zero;
   Size? _size;
+  final Set<int> _held = {}; // the pointers down
 
   PxsUiController get _c => widget.controller;
 
@@ -127,6 +138,7 @@ class _PxsUiViewState extends State<PxsUiView> with SingleTickerProviderStateMix
     _size = null;
     if (old.controller == widget.controller) return;
     old.controller.removeListener(_animate);
+    _letGo(old.controller);
     _c.addListener(_animate);
     _c._all = true;
     _typing = null;
@@ -141,6 +153,14 @@ class _PxsUiViewState extends State<PxsUiView> with SingleTickerProviderStateMix
     _textFocus.dispose();
     _text.dispose();
     super.dispose();
+  }
+
+  // The hand holds nothing of a controller that left the view: its edit ends (told once this frame is built)
+  void _letGo(PxsUiController c) {
+    if (c._disposed || _held.isEmpty) return;
+    _held.forEach(c.ui.cancel);
+    _held.clear();
+    WidgetsBinding.instance.addPostFrameCallback((_) => c._tell());
   }
 
   void _animate() {
@@ -192,6 +212,7 @@ class _PxsUiViewState extends State<PxsUiView> with SingleTickerProviderStateMix
       return _dispatch();
     }
     _commit();
+    _held.add(_pointer(e));
     final used = _c.ui.down(
       p.dx,
       p.dy,
@@ -206,17 +227,23 @@ class _PxsUiViewState extends State<PxsUiView> with SingleTickerProviderStateMix
     _hover(p);
   }
 
+  // A pointer down when the view went still tells its end here: the controller may have gone with the page
   void _move(PointerMoveEvent e) {
+    if (_c._disposed) return;
     _c.ui.move(e.localPosition.dx, e.localPosition.dy, pointer: _pointer(e), fine: _fine, alt: _alt);
     _dispatch();
   }
 
   void _up(PointerUpEvent e) {
+    _held.remove(_pointer(e));
+    if (_c._disposed) return;
     _c.ui.up(e.localPosition.dx, e.localPosition.dy, _seconds(e), pointer: _pointer(e), fine: _fine, alt: _alt);
     _dispatch();
   }
 
   void _lost(PointerCancelEvent e) {
+    _held.remove(_pointer(e));
+    if (_c._disposed) return;
     _c.ui.cancel(_pointer(e));
     _dispatch();
   }
@@ -299,7 +326,11 @@ class _PxsUiViewState extends State<PxsUiView> with SingleTickerProviderStateMix
     _dispatch();
   }
 
+  // What a menu or a sheet of [c] gives is for [c]: another controller has controls of the same numbers
+  bool _shows(PxsUiController c, int control) => mounted && identical(c, _c) && c._bounds.containsKey(control);
+
   Future<void> _menu(int control) async {
+    final c = _c;
     final box = context.findRenderObject() as RenderBox;
     final overlay = Overlay.of(context).context.findRenderObject() as RenderBox;
     final bounds = _c.boundsOf(control);
@@ -314,13 +345,14 @@ class _PxsUiViewState extends State<PxsUiView> with SingleTickerProviderStateMix
           CheckedPopupMenuItem(value: i, checked: i == selected, child: Text(choices[i])),
       ],
     );
-    if (picked == null || !mounted || !_c._bounds.containsKey(control)) return;
-    _c.ui.choose(control, picked);
+    if (picked == null || !_shows(c, control)) return;
+    c.ui.choose(control, picked);
     _dispatch();
   }
 
   // The colour sheet is one more surface: the shared colour picker in a dialog
   Future<void> _colorSheet(int control) async {
+    final c = _c;
     final sheet = PxsUiController(fontFamily: _c.fontFamily);
     final picker = sheet.add(PxsUiKind.colorPicker);
     sheet.ui.setValues(picker, _c.values(control));
@@ -347,8 +379,8 @@ class _PxsUiViewState extends State<PxsUiView> with SingleTickerProviderStateMix
     // the dialog is still leaving once popped: its view goes first
     route.completed.then((_) => WidgetsBinding.instance.addPostFrameCallback((_) => sheet.dispose()));
     final picked = await Navigator.of(context, rootNavigator: true).push(route);
-    if (picked == null || !mounted || !_c._bounds.containsKey(control)) return;
-    _c.ui.chooseColor(control, picked[0], picked[1], picked[2]);
+    if (picked == null || !_shows(c, control)) return;
+    c.ui.chooseColor(control, picked[0], picked[1], picked[2]);
     _dispatch();
   }
 
@@ -452,9 +484,19 @@ class _OnControl extends OneSequenceGestureRecognizer {
     resolve(GestureDisposition.accepted);
   }
 
+  // Two fingers on a trackpad, as the wheel
+  @override
+  bool isPointerPanZoomAllowed(PointerPanZoomStartEvent event) => onControl(event.localPosition);
+
+  @override
+  void addAllowedPointerPanZoom(PointerPanZoomStartEvent event) {
+    startTrackingPointer(event.pointer, event.transform);
+    resolve(GestureDisposition.accepted);
+  }
+
   @override
   void handleEvent(PointerEvent event) {
-    if (event is PointerUpEvent || event is PointerCancelEvent) stopTrackingPointer(event.pointer);
+    if (event is PointerUpEvent || event is PointerCancelEvent || event is PointerPanZoomEndEvent) stopTrackingPointer(event.pointer);
   }
 
   @override

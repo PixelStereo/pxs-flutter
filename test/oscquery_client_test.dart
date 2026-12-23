@@ -4,6 +4,7 @@ library;
 
 import 'dart:async';
 import 'dart:io';
+import 'dart:math' show max;
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pxs_flutter/pxs_flutter.dart';
@@ -120,6 +121,86 @@ void main() {
     tree.changed('/mix/level');
     await until(() => client.tree.node('/mix/level')!.value.first == 0.9);
     expect(seen, isNotEmpty);
+  });
+
+  test('many values are asked for a few at a time', () async {
+    const count = 100;
+    var now = 0, most = 0;
+    final device = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    addTearDown(() => device.close(force: true));
+    device.listen((r) async {
+      most = max(most, ++now);
+      await Future<void>.delayed(const Duration(milliseconds: 5));
+      now--;
+      r.response.write(switch (r.uri.query) {
+        'HOST_INFO' => '{"NAME":"many","OSC_PORT":9}',
+        'VALUE' => '{"VALUE":[1]}',
+        _ => '{"FULL_PATH":"/","CONTENTS":{${[for (var i = 0; i < count; i++) '"v$i":{"FULL_PATH":"/v$i","TYPE":"f","ACCESS":1}'].join(',')}}}',
+      });
+      await r.response.close();
+    });
+    final heard = <String>{};
+    client.onValue = (path, _) => heard.add(path);
+    client.onReady = () {
+      for (var i = 0; i < count; i++) {
+        client.listen('/v$i');
+      }
+    };
+    await client.open('127.0.0.1', device.port);
+    await until(() => heard.length == count);
+    expect(most, lessThanOrEqualTo(8)); // a device refuses connections past its own limit
+  });
+
+  test('a device that goes away is told, once', () async {
+    final failed = <String>[];
+    client.onFailed = failed.add;
+    await client.open('127.0.0.1', service.httpPort);
+    await until(() => client.ready);
+    client.listen('/mix/level');
+    await until(() => client.tree.node('/mix/level')!.value.isNotEmpty);
+    await service.stop();
+    await until(() => failed.isNotEmpty);
+    expect(client.state, PxsClientState.failed);
+    expect(failed.single, contains('Cannot reach'));
+    expect(client.failure, failed.single);
+    expect(client.write('/mix/level', [1]), isFalse);
+    await Future<void>.delayed(const Duration(milliseconds: 500));
+    expect(failed.length, 1);
+  });
+
+  test('a device that only drops a connection, or refuses a value, is still there', () async {
+    var cut = 0, refused = 0;
+    final device = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    addTearDown(() => device.close(force: true));
+    device.listen((r) async {
+      if (r.uri.query == 'VALUE') {
+        if (r.uri.path == '/broken') {
+          refused++;
+          r.response.statusCode = 500;
+        } else if (++cut <= 3) {
+          (await r.response.detachSocket(writeHeaders: false)).destroy();
+          return;
+        } else {
+          r.response.write('{"VALUE":[2]}');
+        }
+      } else {
+        r.response.write(r.uri.query == 'HOST_INFO'
+            ? '{"NAME":"other","OSC_PORT":9}'
+            : '{"FULL_PATH":"/","CONTENTS":{"gain":{"FULL_PATH":"/gain","TYPE":"f","ACCESS":1},'
+                '"broken":{"FULL_PATH":"/broken","TYPE":"f","ACCESS":1}}}');
+      }
+      await r.response.close();
+    });
+    final failed = <String>[];
+    client.onFailed = failed.add;
+    await client.open('127.0.0.1', device.port);
+    await until(() => client.ready);
+    client.listen('/gain');
+    client.listen('/broken');
+    await until(() => refused >= 3 && client.tree.node('/gain')!.value.isNotEmpty);
+    expect(client.tree.node('/gain')!.value, [2]);
+    expect(failed, isEmpty);
+    expect(client.ready, isTrue);
   });
 
   test('a device that is not there fails, with a reason', () async {

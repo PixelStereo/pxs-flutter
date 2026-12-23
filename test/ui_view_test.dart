@@ -175,4 +175,77 @@ void main() {
     await tester.pumpWidget(const SizedBox());
     c.dispose();
   });
+
+  // One control of a page that scrolls
+  Widget page(PxsUiController c) => MaterialApp(
+    home: Scaffold(
+      body: ListView(
+        children: [
+          SizedBox(height: 200, child: PxsUiView(controller: c, onLayout: (_) => c.setBounds(1, const Rect.fromLTWH(0, 0, 120, 150)))),
+          const SizedBox(height: 3000),
+        ],
+      ),
+    ),
+  );
+
+  testWidgets('a menu of a page that went does not change the next one', (tester) async {
+    final pages = [for (var i = 0; i < 2; i++) PxsUiController()];
+    for (final c in pages) {
+      c.ui.setChoices(c.add(PxsUiKind.choiceMenu, label: 'Mode'), ['Time', 'Ratio']);
+    }
+    await tester.pumpWidget(page(pages[0]));
+    await tester.tapAt(const Offset(60, 60));
+    await tester.pumpAndSettle();
+    await tester.pumpWidget(page(pages[1]));
+    await tester.tap(find.text('Ratio').last, warnIfMissed: false);
+    await tester.pumpAndSettle();
+    expect(pages[1].values(1), [0]);
+  });
+
+  testWidgets('a trackpad over a control turns it, and the page stays', (tester) async {
+    final c = PxsUiController();
+    c.setValues(c.add(PxsUiKind.knob), [0.5]);
+    await tester.pumpWidget(page(c));
+    double scrolled() => tester.state<ScrollableState>(find.byType(Scrollable).first).position.pixels;
+    Future<void> swipe(Offset at) async {
+      final g = await tester.createGesture(kind: PointerDeviceKind.trackpad);
+      await g.panZoomStart(at);
+      for (var i = 1; i <= 10; i++) {
+        await g.panZoomUpdate(at, pan: Offset(0, -20.0 * i));
+        await tester.pump(const Duration(milliseconds: 16));
+      }
+      await g.panZoomEnd();
+      await tester.pumpAndSettle();
+    }
+
+    await swipe(const Offset(60, 80));
+    expect(c.values(1).first, lessThan(0.5));
+    expect(scrolled(), 0);
+    await swipe(const Offset(400, 400)); // beside it: the page's
+    expect(scrolled(), greaterThan(0));
+  });
+
+  testWidgets('a button held when its page goes is let go', (tester) async {
+    List<PxsUiEdit> edits = [];
+    PxsUiController button() => PxsUiController(
+      onEvent: (e) {
+        if (e.kind == PxsUiEventKind.edit) edits.add(PxsUiEdit.values[e.value]);
+      },
+    )..add(PxsUiKind.pushButton, label: 'Hold');
+    final first = button(), second = button();
+    await tester.pumpWidget(page(first));
+    final hand = await tester.startGesture(const Offset(60, 80));
+    expect(first.values(1), [1]);
+    await tester.pumpWidget(page(second)); // another page, under the finger
+    expect(first.values(1), [0]);
+    expect(edits.last, isIn([PxsUiEdit.end, PxsUiEdit.cancel]));
+    await hand.up();
+    expect(second.values(1), [0]);
+
+    final last = await tester.startGesture(const Offset(60, 80));
+    await tester.pumpWidget(const SizedBox());
+    second.dispose(); // its owner went too
+    await last.up();
+    expect(tester.takeException(), isNull);
+  });
 }
