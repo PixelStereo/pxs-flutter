@@ -14,22 +14,24 @@ class PxsUdpSender {
 
   final _sockets = <InternetAddressType, RawDatagramSocket>{};
   final _binding = <InternetAddressType, Future<void>>{};
+  int _closes = 0; // a socket asked for before the last close() is not kept
 
   /// Opens the socket that sends to addresses of [type].
   Future<void> ensure([InternetAddressType type = InternetAddressType.IPv4]) => _binding[type] ??= _bind(type);
 
   Future<void> _bind(InternetAddressType type) async {
+    final asked = _closes;
     try {
       final any = type == InternetAddressType.IPv6 ? InternetAddress.anyIPv6 : InternetAddress.anyIPv4;
       final socket = await RawDatagramSocket.bind(any, 0);
       // closed while it was opening: nobody would close this one
-      if (_binding.containsKey(type)) {
+      if (asked == _closes) {
         _sockets[type] = socket;
       } else {
         socket.close();
       }
     } on Object {
-      _binding.remove(type);
+      if (asked == _closes) _binding.remove(type);
       rethrow;
     }
   }
@@ -53,6 +55,7 @@ class PxsUdpSender {
       send(Osc.encode(path, types, args), address, port);
 
   void close() {
+    _closes++;
     for (final s in _sockets.values) {
       s.close();
     }
