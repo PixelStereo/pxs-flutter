@@ -124,9 +124,11 @@ class PxsOscQueryClient {
       final root = await _getText('/');
       if (gen != _generation) return;
       if (root == null || !tree.load(root)) return _fail('Not an OSCQuery tree');
+      // the first write of [onReady] finds the socket open
+      await PxsUdpSender.shared.ensure();
+      if (gen != _generation) return;
       state = PxsClientState.ready;
       _poll = Timer.periodic(const Duration(milliseconds: 250), (_) => _tick());
-      unawaited(PxsUdpSender.shared.ensure());
       for (final p in List.of(_listening)) {
         unawaited(_fetchValue(p, gen));
       }
@@ -146,7 +148,9 @@ class PxsOscQueryClient {
 
   Future<void> _openSocket(int port, int gen) async {
     try {
-      final ws = await WebSocket.connect('ws://${address!.address}:$port/').timeout(const Duration(seconds: 4));
+      // an IPv6 address is written between brackets: Uri does it
+      final url = Uri(scheme: 'ws', host: address!.address, port: port, path: '/');
+      final ws = await WebSocket.connect('$url').timeout(const Duration(seconds: 4));
       if (gen != _generation) {
         unawaited(ws.close());
         return;
@@ -170,8 +174,13 @@ class PxsOscQueryClient {
             }
           }
         },
-        onDone: () => _pushes = false,
-        onError: (Object _) => _pushes = false,
+        // the socket of a connection closed since says nothing about this one
+        onDone: () {
+          if (gen == _generation) _pushes = false;
+        },
+        onError: (Object _) {
+          if (gen == _generation) _pushes = false;
+        },
         cancelOnError: true,
       );
     } on Object {
@@ -285,7 +294,7 @@ class PxsOscQueryClient {
   /// The OSC message that writes [values] to a node of OSC type tags [type] at [path]: its type tags and arguments, each written as the node's tag
   /// says (a switch as T or F, a number as the float or the whole number it is). null: [values] do not fit the node's arguments.
   static ({String types, List<Object?> args})? message(String type, List<dynamic> values) {
-    if (type == 'N') return (types: 'N', args: const [null]);
+    if (type == 'N' || type == 'I') return (types: type, args: const [null]);
     final tags = _tags(type);
     if (values.length != tags.length) return null;
     final types = StringBuffer();
@@ -317,12 +326,10 @@ class PxsOscQueryClient {
     final addr = address;
     if (state != PxsClientState.ready || n == null || addr == null || oscPort == 0) return false;
     if (n.access != 0 && n.access & 2 == 0) return false;
-    if (n.kind == 'action') {
-      // An action has no type and no value: the message goes out with no argument, which is all it is.
-      if (values.isNotEmpty) return false;
-      return PxsUdpSender.shared.sendMessage(n.path, '', const [], addr, oscPort);
-    }
     if (n.type.isEmpty) return false;
+    // A momentary action keeps the tag it advertises (N or I) and takes no value. A node of kind 'action' with another type is a
+    // parameter that is only written: it takes its values below.
+    if ((n.type == 'N' || n.type == 'I') && values.isNotEmpty) return false;
     final m = message(n.type, values);
     if (m == null) return false;
     final sent = PxsUdpSender.shared.sendMessage(n.path, m.types, m.args, addr, oscPort);
