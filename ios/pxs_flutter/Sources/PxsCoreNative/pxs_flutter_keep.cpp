@@ -58,6 +58,7 @@ static void *const kSymbols[] = {
     reinterpret_cast<void *>(&pxs_osc_packet_count),
     reinterpret_cast<void *>(&pxs_osc_packet_free),
     reinterpret_cast<void *>(&pxs_oscquery_answer),
+    reinterpret_cast<void *>(&pxs_oscquery_origin_allowed),
     reinterpret_cast<void *>(&pxs_physics_clamp),
     reinterpret_cast<void *>(&pxs_physics_defaults),
     reinterpret_cast<void *>(&pxs_physics_step),
@@ -131,6 +132,6 @@ static void *const kSymbols[] = {
 };
 
 extern "C" void *const *pxs_flutter_keep(int *count) {
-    *count = 125;
+    *count = 126;
     return kSymbols;
 }

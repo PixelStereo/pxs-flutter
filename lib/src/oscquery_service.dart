@@ -206,7 +206,23 @@ class PxsOscQueryService {
     }
   }
 
+  // A browser says which page asks: only one of this machine may drive the application (pxs-core's rule). A native client says nothing
+  Future<bool> _allowed(HttpRequest req) async {
+    final origins = req.headers['origin'];
+    if (origins == null) return true;
+    final own = [
+      for (final i in await NetworkInterface.list())
+        for (final a in i.addresses) a.address.split('%').first,
+    ];
+    return origins.every((o) => PxsTree.oscQueryOriginAllowed(o, ownAddresses: own));
+  }
+
   Future<void> _webSocket(HttpRequest req) async {
+    if (!await _allowed(req)) {
+      req.response.statusCode = HttpStatus.forbidden;
+      await req.response.close();
+      return;
+    }
     final ws = await WebSocketTransformer.upgrade(req);
     final client = _Client(ws);
     _clients.add(client);
