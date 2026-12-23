@@ -4,6 +4,7 @@ library;
 
 import 'dart:async';
 import 'dart:io';
+import 'dart:math' show max;
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pxs_flutter/pxs_flutter.dart';
@@ -120,6 +121,34 @@ void main() {
     tree.changed('/mix/level');
     await until(() => client.tree.node('/mix/level')!.value.first == 0.9);
     expect(seen, isNotEmpty);
+  });
+
+  test('many values are asked for a few at a time', () async {
+    const count = 100;
+    var now = 0, most = 0;
+    final device = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    addTearDown(() => device.close(force: true));
+    device.listen((r) async {
+      most = max(most, ++now);
+      await Future<void>.delayed(const Duration(milliseconds: 5));
+      now--;
+      r.response.write(switch (r.uri.query) {
+        'HOST_INFO' => '{"NAME":"many","OSC_PORT":9}',
+        'VALUE' => '{"VALUE":[1]}',
+        _ => '{"FULL_PATH":"/","CONTENTS":{${[for (var i = 0; i < count; i++) '"v$i":{"FULL_PATH":"/v$i","TYPE":"f","ACCESS":1}'].join(',')}}}',
+      });
+      await r.response.close();
+    });
+    final heard = <String>{};
+    client.onValue = (path, _) => heard.add(path);
+    client.onReady = () {
+      for (var i = 0; i < count; i++) {
+        client.listen('/v$i');
+      }
+    };
+    await client.open('127.0.0.1', device.port);
+    await until(() => heard.length == count);
+    expect(most, lessThanOrEqualTo(8)); // a device refuses connections past its own limit
   });
 
   test('a device that is not there fails, with a reason', () async {

@@ -79,7 +79,9 @@ class PxsOscQueryClient {
 
   /// The body of a GET, as text; null for what the device says it does not have (204, or a 4xx) when [tolerateMissing].
   Future<String?> _getText(String target, {bool tolerateMissing = false}) async {
-    final client = _http ??= HttpClient()..connectionTimeout = const Duration(seconds: 4);
+    final client = _http ??= HttpClient()
+      ..connectionTimeout = const Duration(seconds: 4)
+      ..maxConnectionsPerHost = 8; // a device refuses those past its own limit
     final q = target.contains('?') ? target.substring(target.indexOf('?') + 1) : null;
     final path = target.contains('?') ? target.substring(0, target.indexOf('?')) : target;
     final uri = Uri(scheme: 'http', host: address?.address ?? host, port: httpPort, path: path, query: q);
