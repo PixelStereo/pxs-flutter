@@ -8,7 +8,30 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
+// ignore: depend_on_referenced_packages
+import 'package:nsd_platform_interface/nsd_platform_interface.dart';
 import 'package:pxs_flutter/pxs_flutter.dart';
+
+// A Bonjour that answers when it is told to
+class _Bonjour extends NsdPlatformInterface {
+  final asked = <Completer<void>>[];
+  final announced = <String>{};
+
+  @override
+  Future<Registration> register(Service service) async {
+    final answer = Completer<void>();
+    asked.add(answer);
+    await answer.future;
+    announced.add(service.type!);
+    return Registration('${asked.length}', service);
+  }
+
+  @override
+  Future<void> unregister(Registration registration) async => announced.remove(registration.service.type);
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
 
 void main() {
   late PxsTree tree;
@@ -40,6 +63,55 @@ void main() {
   tearDown(() async {
     await service.stop();
     tree.dispose();
+  });
+
+  test('start and stop that cross: the last one asked wins', () async {
+    await service.stop();
+    final starting = service.start(advertise: false);
+    await service.stop();
+    await starting;
+    expect(service.running, isFalse); // stopped while it opened
+
+    await Future.wait([service.start(advertise: false), service.start(advertise: false)]);
+    final http = service.httpPort, osc = service.oscPort;
+    unawaited(service.stop());
+    expect(service.running, isFalse);
+    await service.start(httpPort: http, oscPort: osc, advertise: false); // on the ports it is giving back
+    expect((service.httpPort, service.oscPort), (http, osc));
+    unawaited(service.stop());
+    unawaited(service.start(httpPort: http, oscPort: osc, advertise: false));
+    unawaited(service.stop());
+    await service.start(httpPort: http, oscPort: osc, advertise: false);
+    expect(service.running, isTrue);
+  });
+
+  test('stopped while Bonjour registers: the announcement is taken back', () async {
+    await service.stop();
+    final bonjour = _Bonjour();
+    NsdPlatformInterface.instance = bonjour;
+    final starting = service.start();
+    while (bonjour.asked.isEmpty) {
+      await Future<void>.delayed(const Duration(milliseconds: 5));
+    }
+    await service.stop();
+    bonjour.asked.first.complete();
+    await starting;
+    expect(bonjour.announced, isEmpty);
+    expect(service.announcedName, isNull);
+
+    final again = service.start();
+    while (bonjour.asked.length < 2) {
+      await Future<void>.delayed(const Duration(milliseconds: 5));
+    }
+    bonjour.asked[1].complete();
+    while (bonjour.asked.length < 3) {
+      await Future<void>.delayed(const Duration(milliseconds: 5));
+    }
+    bonjour.asked[2].complete();
+    await again;
+    expect(bonjour.announced, {'_oscjson._tcp', '_osc._udp'});
+    await service.stop();
+    expect(bonjour.announced, isEmpty);
   });
 
   test('OSC T and F set a bool parameter (UDP)', () async {

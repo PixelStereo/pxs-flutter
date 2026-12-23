@@ -27,6 +27,9 @@ class PxsOscQueryService {
 
   HttpServer? _http;
   RawDatagramSocket? _udp;
+  Future<void>? _started; // null: stopped
+  Future<void> _stopped = Future.value();
+  int _generation = 0; // what was asked for before the last stop() is given back
   final List<_Client> _clients = [];
   final Map<String, _Peer> _peers = {};
   nsd.Registration? _queryRegistration;
@@ -46,55 +49,87 @@ class PxsOscQueryService {
   int get oscPort => _udp?.port ?? 0;
 
   /// The sockets, then (when [advertise]) `_oscjson._tcp` and `_osc._udp` on Bonjour. Ports 0 pick free ones.
-  Future<void> start({int httpPort = 0, int oscPort = 0, bool advertise = true}) async {
-    if (running) return;
-    final http = await HttpServer.bind(InternetAddress.anyIPv6, httpPort, v6Only: false);
-    final RawDatagramSocket udp;
+  Future<void> start({int httpPort = 0, int oscPort = 0, bool advertise = true}) =>
+      _started ??= _start(httpPort, oscPort, advertise, _generation);
+
+  Future<void> _start(int httpPort, int oscPort, bool advertise, int gen) async {
+    HttpServer? http;
+    RawDatagramSocket? udp;
     try {
+      await _stopped; // the ports of the last time are free
+      http = await HttpServer.bind(InternetAddress.anyIPv6, httpPort, v6Only: false);
       udp = await RawDatagramSocket.bind(InternetAddress.anyIPv6, oscPort, reuseAddress: false);
     } on Object {
-      await http.close(force: true); // both sockets or neither
+      await http?.close(force: true); // both sockets or neither
+      if (gen != _generation) return;
+      _started = null;
       rethrow;
     }
-    http.listen(_request, onError: (Object _) {});
+    if (gen != _generation) { // stopped meanwhile
+      udp.close();
+      await http.close(force: true);
+      return;
+    }
+    http.listen((req) => _request(req, gen), onError: (Object _) {});
     _http = http;
     udp.listen(_datagram);
     _udp = udp;
     tree.onOutput = _output;
-    if (advertise) await _advertise();
+    advertiseError = null;
+    if (advertise) await _advertise(gen);
   }
 
-  Future<void> _advertise() async {
+  Future<void> _advertise(int gen) async {
     try {
-      _queryRegistration = await nsd.register(nsd.Service(name: name, type: '_oscjson._tcp', port: httpPort));
-      _oscRegistration = await nsd.register(nsd.Service(name: name, type: '_osc._udp', port: oscPort));
+      final query = await nsd.register(nsd.Service(name: name, type: '_oscjson._tcp', port: httpPort));
+      if (gen != _generation) return await _withdraw(query);
+      _queryRegistration = query;
+      final osc = await nsd.register(nsd.Service(name: name, type: '_osc._udp', port: oscPort));
+      if (gen != _generation) return await _withdraw(osc);
+      _oscRegistration = osc;
     } on Object catch (e) {
+      if (gen != _generation) return;
       // No Bonjour (permission refused, no network): the device still answers to whoever knows its address.
       advertiseError = '$e';
       stderr.writeln('pxs_flutter: Bonjour announcement failed: $e');
     }
   }
 
-  Future<void> stop() async {
-    if (!running) return;
-    tree.onOutput = null;
-    final q = _queryRegistration, o = _oscRegistration;
-    _queryRegistration = _oscRegistration = null;
+  Future<void> _withdraw(nsd.Registration? registration) async {
+    if (registration == null) return;
     try {
-      if (q != null) await nsd.unregister(q);
-      if (o != null) await nsd.unregister(o);
+      await nsd.unregister(registration);
     } on Object {
       // already gone
     }
-    for (final c in List.of(_clients)) {
-      await c.socket.close();
+  }
+
+  /// Nothing is heard nor announced any more from the call on, a [start] under way included; the future completes once all is closed.
+  Future<void> stop() {
+    final started = _started;
+    _generation++;
+    _started = null;
+    if (!running) {
+      // still opening: it closes what it opened
+      if (started != null) _stopped = started.then((_) {}, onError: (Object _) {});
+      return _stopped;
     }
-    _clients.clear();
-    _peers.clear();
-    await _http?.close(force: true);
-    _udp?.close();
+    tree.onOutput = null;
+    final http = _http, udp = _udp, query = _queryRegistration, osc = _oscRegistration, clients = List.of(_clients);
     _http = null;
     _udp = null;
+    _queryRegistration = _oscRegistration = null;
+    _clients.clear();
+    _peers.clear();
+    udp?.close();
+    return _stopped = () async {
+      await _withdraw(query);
+      await _withdraw(osc);
+      for (final c in clients) {
+        await c.socket.close();
+      }
+      await http?.close(force: true);
+    }();
   }
 
   /// The namespace changed (nodes made or removed): every client is told to read it again (`PATH_CHANGED`).
@@ -162,7 +197,7 @@ class PxsOscQueryService {
     }
   }
 
-  Future<void> _request(HttpRequest req) async {
+  Future<void> _request(HttpRequest req, int gen) async {
     try {
       if (WebSocketTransformer.isUpgradeRequest(req)) {
         if (_clients.length >= _maxWebSockets) {
@@ -170,7 +205,7 @@ class PxsOscQueryService {
           await req.response.close();
           return;
         }
-        await _webSocket(req);
+        await _webSocket(req, gen);
         return;
       }
       final answer = tree.oscQueryAnswer(req.method, req.uri.toString(), name: name, oscPort: oscPort);
@@ -217,17 +252,19 @@ class PxsOscQueryService {
     return origins.every((o) => PxsTree.oscQueryOriginAllowed(o, ownAddresses: own));
   }
 
-  Future<void> _webSocket(HttpRequest req) async {
+  Future<void> _webSocket(HttpRequest req, int gen) async {
     if (!await _allowed(req)) {
       req.response.statusCode = HttpStatus.forbidden;
       await req.response.close();
       return;
     }
     final ws = await WebSocketTransformer.upgrade(req);
+    if (gen != _generation) return unawaited(ws.close()); // stopped meanwhile
     final client = _Client(ws);
     _clients.add(client);
     ws.listen(
       (data) {
+        if (gen != _generation) return;
         if (data is String) {
           final Object? o;
           try {

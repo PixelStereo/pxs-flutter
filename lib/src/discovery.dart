@@ -45,23 +45,27 @@ class PxsDiscovery {
     _running = true;
     final gen = _generation;
     if (browseOscQuery) {
-      final query = await _browse('_oscjson._tcp', true);
+      final query = await _browse('_oscjson._tcp', true, gen);
       if (gen != _generation) return _end(query); // stopped meanwhile
       _query = query;
     }
     if (browseOsc) {
-      final osc = await _browse('_osc._udp', false);
+      final osc = await _browse('_osc._udp', false, gen);
       if (gen != _generation) return _end(osc);
       _osc = osc;
     }
   }
 
-  Future<nsd.Discovery?> _browse(String type, bool oscQuery) async {
+  Future<nsd.Discovery?> _browse(String type, bool oscQuery, int gen) async {
     try {
       final d = await nsd.startDiscovery(type, autoResolve: true, ipLookupType: nsd.IpLookupType.v4);
-      d.addServiceListener((s, status) => _handle(s, status, oscQuery));
+      void handle(nsd.Service s, nsd.ServiceStatus status) {
+        if (gen == _generation) _handle(s, status, oscQuery); // nothing is told once stopped
+      }
+
+      d.addServiceListener(handle);
       for (final s in d.services) {
-        _handle(s, nsd.ServiceStatus.found, oscQuery);
+        handle(s, nsd.ServiceStatus.found);
       }
       return d;
     } on Object {
