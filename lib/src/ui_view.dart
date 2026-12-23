@@ -184,9 +184,14 @@ class _PxsUiViewState extends State<PxsUiView> with SingleTickerProviderStateMix
   static int _pointer(PointerEvent e) => e.kind == PointerDeviceKind.mouse ? 0 : e.pointer + 1;
 
   void _down(PointerDownEvent e) {
-    if (e.kind == PointerDeviceKind.mouse && e.buttons != kPrimaryButton) return;
-    _commit();
     final p = e.localPosition;
+    if (e.kind == PointerDeviceKind.mouse && e.buttons != kPrimaryButton) {
+      if (e.buttons != kSecondaryButton) return;
+      _commit();
+      _c.ui.secondary(p.dx, p.dy);
+      return _dispatch();
+    }
+    _commit();
     final used = _c.ui.down(
       p.dx,
       p.dy,
