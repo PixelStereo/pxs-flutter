@@ -14,10 +14,17 @@ import 'udp.dart';
 
 enum PxsClientState { idle, connecting, ready, failed }
 
+/// The device answers, with something else than what was asked.
+class _Refused extends HttpException {
+  const _Refused(super.message);
+}
+
 class PxsOscQueryClient {
   PxsOscQueryClient({this.onReady, this.onFailed, this.onTreeChanged, this.onValue});
 
   void Function()? onReady;
+
+  /// The device cannot be opened, or is gone since: the client is closed ([listen] is forgotten), and [open] tries again.
   void Function(String reason)? onFailed;
   void Function()? onTreeChanged;
   void Function(String path, List<dynamic> value)? onValue;
@@ -40,7 +47,7 @@ class PxsOscQueryClient {
   bool _pushes = false;
   Timer? _poll;
   int _generation = 0, _ticks = 0, _slow = 0;
-  bool _refreshing = false, _polling = false;
+  bool _refreshing = false, _polling = false, _checking = false;
 
   bool get ready => state == PxsClientState.ready;
 
@@ -55,6 +62,7 @@ class PxsOscQueryClient {
     _listening.clear();
     _refreshing = false;
     _polling = false;
+    _checking = false;
     tree.clear();
     _pushes = false;
     state = PxsClientState.idle;
@@ -79,7 +87,9 @@ class PxsOscQueryClient {
 
   /// The body of a GET, as text; null for what the device says it does not have (204, or a 4xx) when [tolerateMissing].
   Future<String?> _getText(String target, {bool tolerateMissing = false}) async {
-    final client = _http ??= HttpClient()..connectionTimeout = const Duration(seconds: 4);
+    final client = _http ??= HttpClient()
+      ..connectionTimeout = const Duration(seconds: 4)
+      ..maxConnectionsPerHost = 8; // a device refuses those past its own limit
     final q = target.contains('?') ? target.substring(target.indexOf('?') + 1) : null;
     final path = target.contains('?') ? target.substring(0, target.indexOf('?')) : target;
     final uri = Uri(scheme: 'http', host: address?.address ?? host, port: httpPort, path: path, query: q);
@@ -88,7 +98,7 @@ class PxsOscQueryClient {
     if (res.statusCode == 204 || res.statusCode >= 400) {
       await res.drain<void>();
       if (tolerateMissing) return null;
-      throw HttpException(res.statusCode == 204 ? 'no content' : 'HTTP ${res.statusCode}');
+      throw _Refused(res.statusCode == 204 ? 'no content' : 'HTTP ${res.statusCode}');
     }
     final bytes = BytesBuilder(copy: false);
     await for (final chunk in res.timeout(const Duration(seconds: 8))) {
@@ -179,16 +189,33 @@ class PxsOscQueryClient {
           }
         },
         // the socket of a connection closed since says nothing about this one
-        onDone: () {
-          if (gen == _generation) _pushes = false;
-        },
-        onError: (Object _) {
-          if (gen == _generation) _pushes = false;
-        },
+        onDone: () => _socketGone(gen),
+        onError: (Object _) => _socketGone(gen),
         cancelOnError: true,
       );
     } on Object {
       _pushes = false;
+    }
+  }
+
+  void _socketGone(int gen) {
+    if (gen != _generation) return;
+    _pushes = false;
+    unawaited(_check(gen));
+  }
+
+  /// Something did not come from a ready device: asked once more who it is, it answers (a connection dropped, a value refused), or it is gone.
+  Future<void> _check(int gen) async {
+    if (gen != _generation || state != PxsClientState.ready || _checking) return;
+    _checking = true;
+    try {
+      await _getText('/?HOST_INFO');
+    } on _Refused {
+      // it answers
+    } on Object catch (e) {
+      if (gen == _generation) _fail(_explain(e));
+    } finally {
+      if (gen == _generation) _checking = false;
     }
   }
 
@@ -231,7 +258,7 @@ class PxsOscQueryClient {
         unawaited(_fetchValue(p, gen));
       }
     } on Object {
-      // the next refresh tries again
+      unawaited(_check(gen)); // the next refresh tries again
     } finally {
       _refreshing = false;
     }
@@ -248,7 +275,7 @@ class PxsOscQueryClient {
       tree.setValue(path, value);
       onValue?.call(path, value);
     } on Object {
-      // a value that did not come: asked again
+      unawaited(_check(gen)); // a value that did not come: asked again
     }
   }
 
