@@ -36,14 +36,24 @@ class PxsDiscovery {
 
   nsd.Discovery? _query, _osc;
   bool _running = false;
+  int _generation = 0;
 
   bool get running => _running;
 
   Future<void> start() async {
     if (_running) return;
     _running = true;
-    if (browseOscQuery) _query = await _browse('_oscjson._tcp', true);
-    if (browseOsc) _osc = await _browse('_osc._udp', false);
+    final gen = _generation;
+    if (browseOscQuery) {
+      final query = await _browse('_oscjson._tcp', true);
+      if (gen != _generation) return _end(query); // stopped meanwhile
+      _query = query;
+    }
+    if (browseOsc) {
+      final osc = await _browse('_osc._udp', false);
+      if (gen != _generation) return _end(osc);
+      _osc = osc;
+    }
   }
 
   Future<nsd.Discovery?> _browse(String type, bool oscQuery) async {
@@ -62,11 +72,17 @@ class PxsDiscovery {
 
   Future<void> stop() async {
     _running = false;
+    _generation++;
     final q = _query, o = _osc;
     _query = _osc = null;
+    await _end(q);
+    await _end(o);
+  }
+
+  Future<void> _end(nsd.Discovery? discovery) async {
+    if (discovery == null) return;
     try {
-      if (q != null) await nsd.stopDiscovery(q);
-      if (o != null) await nsd.stopDiscovery(o);
+      await nsd.stopDiscovery(discovery);
     } on Object {
       // already gone
     }

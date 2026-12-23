@@ -162,4 +162,14 @@ void _udpTests() {
     sender.close();
     receiver.close();
   });
+
+  test('a start that cannot take its UDP port leaves nothing running', () async {
+    final busy = await RawDatagramSocket.bind(InternetAddress.anyIPv6, 0);
+    addTearDown(busy.close);
+    final empty = PxsTree();
+    addTearDown(empty.dispose);
+    final other = PxsOscQueryService(empty, name: 'busy');
+    await expectLater(other.start(oscPort: busy.port, advertise: false), throwsA(isA<SocketException>()));
+    expect(other.running, isFalse);
+  });
 }

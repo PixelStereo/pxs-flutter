@@ -83,6 +83,32 @@ void main() {
     expect(client.write('/mix/level', [1, 2]), isFalse); // one argument only
   });
 
+  test('a parameter that is only written takes its value, and an action keeps its tag', () async {
+    final udp = await RawDatagramSocket.bind(InternetAddress.loopbackIPv4, 0);
+    addTearDown(udp.close);
+    final got = <String>[];
+    udp.listen((_) {
+      final d = udp.receive();
+      if (d != null) got.addAll(Osc.decode(d.data).map((m) => '${m.address} ${m.types}'));
+    });
+    final device = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    addTearDown(() => device.close(force: true));
+    device.listen((r) {
+      r.response.write(r.uri.query == 'HOST_INFO'
+          ? '{"NAME":"other","OSC_PORT":${udp.port}}'
+          : '{"FULL_PATH":"/","CONTENTS":{"gain":{"FULL_PATH":"/gain","TYPE":"f","ACCESS":2},'
+              '"go":{"FULL_PATH":"/go","TYPE":"I","ACCESS":2}}}');
+      r.response.close();
+    });
+    await client.open('127.0.0.1', device.port);
+    await until(() => client.ready);
+    expect(client.write('/gain', [0.5]), isTrue);
+    expect(client.write('/go', [1]), isFalse);
+    expect(client.write('/go', []), isTrue);
+    await until(() => got.length == 2);
+    expect(got, ['/gain f', '/go I']);
+  });
+
   test('what the device changes is told to a client that listens', () async {
     final seen = <String>[];
     client.onValue = (path, value) => seen.add('$path=$value');
