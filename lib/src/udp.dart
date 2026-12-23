@@ -19,12 +19,17 @@ class PxsUdpSender {
   Future<void> ensure([InternetAddressType type = InternetAddressType.IPv4]) => _binding[type] ??= _bind(type);
 
   Future<void> _bind(InternetAddressType type) async {
-    final wanted = _binding;
     try {
       final any = type == InternetAddressType.IPv6 ? InternetAddress.anyIPv6 : InternetAddress.anyIPv4;
-      _sockets[type] = await RawDatagramSocket.bind(any, 0);
+      final socket = await RawDatagramSocket.bind(any, 0);
+      // closed while it was opening: nobody would close this one
+      if (_binding.containsKey(type)) {
+        _sockets[type] = socket;
+      } else {
+        socket.close();
+      }
     } on Object {
-      wanted.remove(type);
+      _binding.remove(type);
       rethrow;
     }
   }
