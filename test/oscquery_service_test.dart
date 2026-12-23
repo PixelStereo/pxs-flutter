@@ -118,6 +118,30 @@ void main() {
     await ws.close();
   });
 
+  test('a web page of another machine cannot open a WebSocket; one of this machine can', () async {
+    Future<WebSocket> open(Object origin) =>
+        WebSocket.connect('ws://127.0.0.1:${service.httpPort}', headers: {'Origin': origin});
+    for (final Object origin in [
+      'https://example.com',
+      'null', // a sandboxed frame of any page
+      ['http://localhost', 'https://example.com'],
+    ]) {
+      await expectLater(open(origin), throwsA(isA<WebSocketException>()), reason: '$origin');
+    }
+    final here = [
+      for (final i in await NetworkInterface.list(type: InternetAddressType.IPv4))
+        for (final a in i.addresses) 'http://${a.address}:8000',
+    ];
+    for (final origin in ['http://localhost:8080', 'http://[::1]', ...here]) {
+      final ws = await open(origin);
+      ws.add(Osc.encode('/capture/freeze', 'T', const []));
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+      expect(freeze, isTrue, reason: origin);
+      freeze = false;
+      await ws.close();
+    }
+  });
+
   test('a client is told when the namespace changed', () async {
     final ws = await WebSocket.connect('ws://127.0.0.1:${service.httpPort}/');
     final told = Completer<String>();
