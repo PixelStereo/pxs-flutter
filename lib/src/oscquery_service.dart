@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:nsd/nsd.dart' as nsd;
 import 'package:pxs_core/pxs_core.dart' hide WebSocket;
 
@@ -25,13 +26,19 @@ class PxsOscQueryService {
   static const _maxListening = 4096;
   static const _maxPeers = 256;
 
+  // The largest datagram the system sends (macOS and iOS: net.inet.udp.maxdgram)
+  static final _maxDatagram = Platform.isMacOS || Platform.isIOS ? 9216 : 65507;
+
   HttpServer? _http;
-  RawDatagramSocket? _udp;
+  RawDatagramSocket? _udp; // null while running: being opened again
+  int _oscPort = 0;
+  Future<void> _reopening = Future.value();
   Future<void>? _started; // null: stopped
   Future<void> _stopped = Future.value();
   int _generation = 0; // what was asked for before the last stop() is given back
   final List<_Client> _clients = [];
   final Map<String, _Peer> _peers = {};
+  Set<String> _unreached = const {}; // the peers the last packet could not be sent to
   nsd.Registration? _queryRegistration;
   nsd.Registration? _oscRegistration;
 
@@ -46,7 +53,7 @@ class PxsOscQueryService {
   /// The name Bonjour gave the announcement (it may differ from [name] when another device has it), null before or without an announcement.
   String? get announcedName => _queryRegistration?.service.name;
   int get httpPort => _http?.port ?? 0;
-  int get oscPort => _udp?.port ?? 0;
+  int get oscPort => running ? _oscPort : 0;
 
   /// The sockets, then (when [advertise]) `_oscjson._tcp` and `_osc._udp` on Bonjour. Ports 0 pick free ones.
   Future<void> start({int httpPort = 0, int oscPort = 0, bool advertise = true}) =>
@@ -72,11 +79,34 @@ class PxsOscQueryService {
     }
     http.listen((req) => _request(req, gen), onError: (Object _) {});
     _http = http;
-    udp.listen(_datagram);
-    _udp = udp;
+    _oscPort = udp.port;
+    _hear(udp, gen);
     tree.onOutput = _output;
     advertiseError = null;
     if (advertise) await _advertise(gen);
+  }
+
+  void _hear(RawDatagramSocket udp, int gen) {
+    _udp = udp;
+    udp.listen(_datagram, onError: (Object _) {}, onDone: () {
+      if (gen == _generation) _reopening = _reopen(gen);
+    });
+  }
+
+  /// Dart closes a socket for one packet that could not leave (a peer that went: "Host is down"). The device goes on hearing on its port, and
+  /// that peer is forgotten until it speaks again.
+  Future<void> _reopen(int gen) async {
+    _udp = null;
+    _unreached.forEach(_peers.remove);
+    for (var tries = 0; tries < 50 && gen == _generation; tries++) {
+      try {
+        final udp = await RawDatagramSocket.bind(InternetAddress.anyIPv6, _oscPort, reuseAddress: false);
+        if (gen == _generation) return _hear(udp, gen);
+        udp.close();
+      } on Object {
+        await Future<void>.delayed(const Duration(milliseconds: 100)); // not free yet
+      }
+    }
   }
 
   Future<void> _advertise(int gen) async {
@@ -122,7 +152,9 @@ class PxsOscQueryService {
     _clients.clear();
     _peers.clear();
     udp?.close();
+    final reopening = _reopening;
     return _stopped = () async {
+      await reopening;
       await _withdraw(query);
       await _withdraw(osc);
       for (final c in clients) {
@@ -164,12 +196,13 @@ class PxsOscQueryService {
       }
     }
     final udp = _udp;
-    if (udp != null) {
+    if (udp != null && packet.length <= _maxDatagram) {
       final now = DateTime.now();
       _peers.removeWhere((_, p) => now.difference(p.last) > const Duration(seconds: 30));
-      for (final p in _peers.values) {
-        udp.send(packet, p.address, p.port);
-      }
+      _unreached = {
+        for (final MapEntry(:key, value: p) in _peers.entries)
+          if (udp.send(packet, p.address, p.port) == 0) key,
+      };
     }
   }
 
@@ -180,12 +213,18 @@ class PxsOscQueryService {
     final udp = _udp;
     Datagram? d;
     while (udp != null && (d = udp.receive()) != null) {
-      final key = '${d!.address.address}:${d.port}';
-      _peers.remove(key); // the latest heard is the last forgotten
-      if (_peers.length >= _maxPeers) _peers.remove(_peers.keys.first);
-      _peers[key] = _Peer(d.address, d.port);
+      heardFrom(d!.address, d.port);
       _apply(d.data);
     }
+  }
+
+  /// Who sends OSC is sent what changes, for a while.
+  @visibleForTesting
+  void heardFrom(InternetAddress address, int port) {
+    final key = '${address.address}:$port';
+    _peers.remove(key); // the latest heard is the last forgotten
+    if (_peers.length >= _maxPeers) _peers.remove(_peers.keys.first);
+    _peers[key] = _Peer(address, port);
   }
 
   void _apply(Uint8List packet) {

@@ -123,6 +123,14 @@ void main() {
     expect(seen, isNotEmpty);
   });
 
+  test('a number that is none is not written', () async {
+    await client.open('127.0.0.1', service.httpPort);
+    await until(() => client.ready);
+    expect(client.write('/mix/level', [double.nan]), isFalse);
+    expect(client.write('/mix/level', [double.infinity]), isFalse);
+    expect(client.tree.node('/mix/level')!.value, [0.4]);
+  });
+
   test('many values are asked for a few at a time', () async {
     const count = 100;
     var now = 0, most = 0;

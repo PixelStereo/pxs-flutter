@@ -22,4 +22,23 @@ void main() {
       device.close();
     });
   }
+
+  test('goes on sending after a packet that could not leave', () async {
+    final sender = PxsUdpSender();
+    addTearDown(sender.close);
+    final device = await RawDatagramSocket.bind(InternetAddress.loopbackIPv4, 0);
+    addTearDown(device.close);
+    var heard = 0;
+    device.listen((_) {
+      if (device.receive() != null) heard++;
+    });
+    await sender.ensure();
+    // refused by the system: this socket may not broadcast
+    expect(sender.send(Uint8List(4), InternetAddress('255.255.255.255'), 9), isFalse);
+    for (var i = 0; i < 100 && heard == 0; i++) {
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      sender.send(Uint8List(4), InternetAddress.loopbackIPv4, device.port);
+    }
+    expect(heard, greaterThan(0));
+  });
 }

@@ -129,6 +129,20 @@ void main() {
     udp.close();
   });
 
+  test('OSC is still heard after a packet that could not leave', () async {
+    final port = service.oscPort;
+    service.heardFrom(InternetAddress('::ffff:255.255.255.255'), 9); // refused by the system: this socket may not broadcast
+    tree.changed('/capture/freeze');
+    final udp = await RawDatagramSocket.bind(InternetAddress.loopbackIPv4, 0);
+    addTearDown(udp.close);
+    for (var i = 0; i < 100 && !freeze; i++) {
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      udp.send(Osc.encode('/capture/freeze', 'T', const []), InternetAddress.loopbackIPv4, port);
+    }
+    expect(freeze, isTrue);
+    expect(service.oscPort, port);
+  });
+
   test('an action fires, a choice takes its key', () async {
     final udp = await RawDatagramSocket.bind(InternetAddress.loopbackIPv4, 0);
     udp.send(Osc.encode('/capture/start', '', const []), InternetAddress.loopbackIPv4, service.oscPort);
