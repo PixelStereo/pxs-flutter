@@ -27,6 +27,8 @@ jobs:
         run: |
           python3 tool/gen_keep.py
           git diff --exit-code -- ios/pxs_flutter/Sources/PxsCoreNative/pxs_flutter_keep.cpp
+      - name: Check the sources the Swift packages list
+        run: python3 tool/check_package.py
       - run: flutter pub get
       - run: flutter analyze --no-fatal-infos
       - run: flutter test
