@@ -125,7 +125,11 @@ class PxsOscQueryClient {
       if (gen != _generation) return;
       if (root == null || !tree.load(root)) return _fail('Not an OSCQuery tree');
       // the first write of [onReady] finds the socket open
-      await PxsUdpSender.shared.ensure();
+      try {
+        await PxsUdpSender.shared.ensure(address!.type);
+      } on Object {
+        // the device is reachable all the same: values are read, and a write tries to open the socket again
+      }
       if (gen != _generation) return;
       state = PxsClientState.ready;
       _poll = Timer.periodic(const Duration(milliseconds: 250), (_) => _tick());

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-PixelStereo-Commercial
 //
-// One UDP socket for everything an app sends as OSC. Extracted from Kadran's mobile app.
+// The UDP sockets for everything an app sends as OSC (one per address family). Extracted from Kadran's mobile app.
 import 'dart:io';
 import 'dart:typed_data';
 
@@ -12,25 +12,28 @@ class PxsUdpSender {
   /// The one every part of an app can share.
   static final PxsUdpSender shared = PxsUdpSender();
 
-  RawDatagramSocket? _socket;
-  Future<void>? _binding;
+  final _sockets = <InternetAddressType, RawDatagramSocket>{};
+  final _binding = <InternetAddressType, Future<void>>{};
 
-  Future<void> ensure() => _binding ??= _bind();
+  /// Opens the socket that sends to addresses of [type].
+  Future<void> ensure([InternetAddressType type = InternetAddressType.IPv4]) => _binding[type] ??= _bind(type);
 
-  Future<void> _bind() async {
+  Future<void> _bind(InternetAddressType type) async {
+    final wanted = _binding;
     try {
-      _socket = await RawDatagramSocket.bind(InternetAddress.anyIPv4, 0);
+      final any = type == InternetAddressType.IPv6 ? InternetAddress.anyIPv6 : InternetAddress.anyIPv4;
+      _sockets[type] = await RawDatagramSocket.bind(any, 0);
     } on Object {
-      _binding = null;
+      wanted.remove(type);
       rethrow;
     }
   }
 
   /// Sends now when the socket is open (false: not yet, or a failure; the socket is being opened for the next call).
   bool send(Uint8List packet, InternetAddress address, int port) {
-    final s = _socket;
+    final s = _sockets[address.type];
     if (s == null) {
-      ensure().ignore();
+      ensure(address.type).ignore();
       return false;
     }
     try {
@@ -45,9 +48,11 @@ class PxsUdpSender {
       send(Osc.encode(path, types, args), address, port);
 
   void close() {
-    _socket?.close();
-    _socket = null;
-    _binding = null;
+    for (final s in _sockets.values) {
+      s.close();
+    }
+    _sockets.clear();
+    _binding.clear();
   }
 }
 
