@@ -98,13 +98,13 @@ class PxsOscQueryService {
   Future<void> _reopen(int gen) async {
     _udp = null;
     _unreached.forEach(_peers.remove);
-    for (var tries = 0; tries < 50 && gen == _generation; tries++) {
+    for (var tries = 0; gen == _generation; tries++) {
       try {
         final udp = await RawDatagramSocket.bind(InternetAddress.anyIPv6, _oscPort, reuseAddress: false);
         if (gen == _generation) return _hear(udp, gen);
         udp.close();
       } on Object {
-        await Future<void>.delayed(const Duration(milliseconds: 100)); // not free yet
+        await Future<void>.delayed(Duration(milliseconds: tries < 50 ? 100 : 1000)); // not free yet
       }
     }
   }
@@ -199,10 +199,12 @@ class PxsOscQueryService {
     if (udp != null && packet.length <= _maxDatagram) {
       final now = DateTime.now();
       _peers.removeWhere((_, p) => now.difference(p.last) > const Duration(seconds: 30));
-      _unreached = {
+      final missed = {
         for (final MapEntry(:key, value: p) in _peers.entries)
           if (udp.send(packet, p.address, p.port) == 0) key,
       };
+      // Nobody reached right after somebody was not: the socket is closing, and the others are not to blame
+      if (missed.length < _peers.length || _unreached.isEmpty) _unreached = missed;
     }
   }
 
