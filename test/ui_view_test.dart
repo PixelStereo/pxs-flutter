@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-PixelStereo-Commercial
 import 'dart:io';
 
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -79,6 +80,69 @@ void main() {
     expect(c.values(knob).first, 0.25);
     expect(find.byType(TextField), findsNothing);
 
+    await tester.pumpWidget(const SizedBox());
+    c.dispose();
+  });
+
+  testWidgets('a right click puts a control back to its default', (tester) async {
+    final events = <PxsUiEvent>[];
+    final c = PxsUiController(onEvent: events.add);
+    final knob = c.add(PxsUiKind.knob, label: 'Position');
+    c.setValues(knob, [0.5]);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Align(
+          alignment: Alignment.topLeft,
+          child: SizedBox(
+            width: 200,
+            height: 130,
+            child: PxsUiView(
+              controller: c,
+              onLayout: (_) => c.setBounds(knob, const Rect.fromLTWH(0, 0, 90, 130)),
+            ),
+          ),
+        ),
+      ),
+    );
+
+    // beside the control: nothing
+    await tester.tapAt(const Offset(150, 40), buttons: kSecondaryButton, kind: PointerDeviceKind.mouse);
+    expect(c.values(knob).first, 0.5);
+    expect(events, isEmpty);
+
+    // dragging with the right button does not turn it: it is reset once, as the button goes down
+    final right = await tester.startGesture(
+      const Offset(45, 40),
+      buttons: kSecondaryButton,
+      kind: PointerDeviceKind.mouse,
+    );
+    expect(c.values(knob).first, 0);
+    await right.moveBy(const Offset(0, -40));
+    await right.up();
+    expect(c.values(knob).first, 0);
+    expect(
+      [
+        for (final e in events)
+          if (e.kind == PxsUiEventKind.edit) PxsUiEdit.values[e.value],
+      ],
+      [PxsUiEdit.begin, PxsUiEdit.end],
+    );
+
+    // a value being typed is taken first, as with the left button
+    final (x, y, w, h) = c.ui.textRect(knob);
+    await tester.pump(const Duration(seconds: 1));
+    await tester.tapAt(Offset(x + w / 2, y + h / 2));
+    await tester.pump();
+    await tester.pump();
+    await tester.enterText(find.byType(TextField), '0.25');
+    events.clear();
+    await tester.tapAt(const Offset(45, 40), buttons: kSecondaryButton, kind: PointerDeviceKind.mouse);
+    await tester.pump();
+    expect(find.byType(TextField), findsNothing);
+    expect(c.values(knob).first, 0);
+    expect(events.where((e) => e.kind == PxsUiEventKind.edit), hasLength(4));
+
+    expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox());
     c.dispose();
   });

@@ -4,7 +4,6 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
-
 import 'package:nsd/nsd.dart' as nsd;
 import 'package:pxs_core/pxs_core.dart' hide WebSocket;
 
@@ -20,6 +19,11 @@ class PxsOscQueryService {
 
   /// The device name clients see (HOST_INFO) and the Bonjour instance name.
   final String name;
+
+  // pxs-core's own limits (oscquery/server.h): the network is hostile
+  static const _maxWebSockets = 32;
+  static const _maxListening = 4096;
+  static const _maxPeers = 256;
 
   HttpServer? _http;
   RawDatagramSocket? _udp;
@@ -45,9 +49,15 @@ class PxsOscQueryService {
   Future<void> start({int httpPort = 0, int oscPort = 0, bool advertise = true}) async {
     if (running) return;
     final http = await HttpServer.bind(InternetAddress.anyIPv6, httpPort, v6Only: false);
+    final RawDatagramSocket udp;
+    try {
+      udp = await RawDatagramSocket.bind(InternetAddress.anyIPv6, oscPort, reuseAddress: false);
+    } on Object {
+      await http.close(force: true); // both sockets or neither
+      rethrow;
+    }
     http.listen(_request, onError: (Object _) {});
     _http = http;
-    final udp = await RawDatagramSocket.bind(InternetAddress.anyIPv6, oscPort, reuseAddress: false);
     udp.listen(_datagram);
     _udp = udp;
     tree.onOutput = _output;
@@ -135,7 +145,10 @@ class PxsOscQueryService {
     final udp = _udp;
     Datagram? d;
     while (udp != null && (d = udp.receive()) != null) {
-      _peers['${d!.address.address}:${d.port}'] = _Peer(d.address, d.port);
+      final key = '${d!.address.address}:${d.port}';
+      _peers.remove(key); // the latest heard is the last forgotten
+      if (_peers.length >= _maxPeers) _peers.remove(_peers.keys.first);
+      _peers[key] = _Peer(d.address, d.port);
       _apply(d.data);
     }
   }
@@ -152,6 +165,11 @@ class PxsOscQueryService {
   Future<void> _request(HttpRequest req) async {
     try {
       if (WebSocketTransformer.isUpgradeRequest(req)) {
+        if (_clients.length >= _maxWebSockets) {
+          req.response.statusCode = HttpStatus.serviceUnavailable;
+          await req.response.close();
+          return;
+        }
         await _webSocket(req);
         return;
       }
@@ -222,7 +240,7 @@ class PxsOscQueryService {
           if (path is! String) return;
           switch (o['COMMAND']) {
             case 'LISTEN':
-              client.listening.add(path);
+              if (client.listening.length < _maxListening) client.listening.add(path);
             case 'IGNORE':
               client.listening.remove(path);
           }
