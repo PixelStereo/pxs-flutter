@@ -10,7 +10,7 @@ let core = [
     "midi_message.cpp", "osc_codec.cpp", "osc_names.cpp", "oscquery_answer.cpp", "oscquery_client.cpp",
     "oscquery_description.cpp", "oscquery_remote.cpp", "oscquery_server.cpp", "physics.cpp", "timeline.cpp",
     "tree.cpp", "tree_bind.cpp", "tree_dispatch.cpp", "tree_osc_bridge.cpp", "tree_parameter.cpp",
-    "tree_parameter_binding.cpp", "tree_preset.cpp", "tree_preset_library.cpp", "tree_structure.cpp", "ui/choices.cpp", "ui/color.cpp", "ui/controls.cpp", "ui/draw.cpp", "ui/multi.cpp", "ui/paint.cpp",
+    "tree_parameter_binding.cpp", "tree_preset.cpp", "tree_preset_library.cpp", "tree_structure.cpp", "ui/choices.cpp", "ui/color.cpp", "ui/controls.cpp", "ui/draw.cpp", "ui/multi.cpp", "ui/paint.cpp", "ui/play.cpp",
     "ui/surface.cpp", "ui/theme.cpp", "ui/values.cpp", "value.cpp",
     "websocket_frame.cpp",
 ].map { "pxs-core/src/\($0)" }

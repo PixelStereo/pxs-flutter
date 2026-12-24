@@ -1,0 +1,9 @@
+# made by flutter create
+/ios/
+/macos/
+/linux/
+/windows/
+/android/
+/test/
+/.metadata
+/analysis_options.yaml

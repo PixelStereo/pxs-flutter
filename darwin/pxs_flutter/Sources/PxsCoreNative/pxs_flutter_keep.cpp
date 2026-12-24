@@ -100,6 +100,7 @@ static void *const kSymbols[] = {
     reinterpret_cast<void *>(&pxs_ui_focus),
     reinterpret_cast<void *>(&pxs_ui_focus_next),
     reinterpret_cast<void *>(&pxs_ui_free),
+    reinterpret_cast<void *>(&pxs_ui_get_color),
     reinterpret_cast<void *>(&pxs_ui_get_keys),
     reinterpret_cast<void *>(&pxs_ui_get_values),
     reinterpret_cast<void *>(&pxs_ui_hover),
@@ -134,6 +135,6 @@ static void *const kSymbols[] = {
 };
 
 extern "C" void *const *pxs_flutter_keep(int *count) {
-    *count = 128;
+    *count = 129;
     return kSymbols;
 }
