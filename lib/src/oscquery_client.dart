@@ -44,7 +44,8 @@ class PxsOscQueryClient {
   final Set<String> _listening = {};
   HttpClient? _http;
   WebSocket? _socket;
-  bool _pushes = false;
+  bool _pushes = false, _opening = false;
+  int _pushPort = 0; // of the WebSocket; 0: the device does not push
   Timer? _poll;
   int _generation = 0, _ticks = 0, _slow = 0;
   bool _refreshing = false, _polling = false, _checking = false;
@@ -65,6 +66,8 @@ class PxsOscQueryClient {
     _checking = false;
     tree.clear();
     _pushes = false;
+    _opening = false;
+    _pushPort = 0;
     state = PxsClientState.idle;
   }
 
@@ -130,7 +133,10 @@ class PxsOscQueryClient {
       oscPort = (info['OSC_PORT'] as num?)?.toInt() ?? 0;
       final listen = (info['EXTENSIONS'] is Map) && (info['EXTENSIONS'] as Map)['LISTEN'] == true;
       final wsPort = (info['WS_PORT'] as num?)?.toInt() ?? httpPort;
-      if (listen) unawaited(_openSocket(wsPort, gen));
+      if (listen) {
+        _pushPort = wsPort;
+        unawaited(_openSocket(gen));
+      }
       final root = await _getText('/');
       if (gen != _generation) return;
       if (root == null || !tree.load(root)) return _fail('Not an OSCQuery tree');
@@ -160,10 +166,11 @@ class PxsOscQueryClient {
     return '$e';
   }
 
-  Future<void> _openSocket(int port, int gen) async {
+  Future<void> _openSocket(int gen) async {
+    _opening = true;
     try {
       // an IPv6 address is written between brackets: Uri does it
-      final url = Uri(scheme: 'ws', host: address!.address, port: port, path: '/');
+      final url = Uri(scheme: 'ws', host: address!.address, port: _pushPort, path: '/');
       final ws = await WebSocket.connect('$url').timeout(const Duration(seconds: 4));
       if (gen != _generation) {
         unawaited(ws.close());
@@ -189,17 +196,20 @@ class PxsOscQueryClient {
           }
         },
         // the socket of a connection closed since says nothing about this one
-        onDone: () => _socketGone(gen),
-        onError: (Object _) => _socketGone(gen),
+        onDone: () => _socketGone(ws, gen),
+        onError: (Object _) => _socketGone(ws, gen),
         cancelOnError: true,
       );
     } on Object {
-      _pushes = false;
+      // the values are polled meanwhile, and _tick() tries again
+    } finally {
+      if (gen == _generation) _opening = false;
     }
   }
 
-  void _socketGone(int gen) {
-    if (gen != _generation) return;
+  void _socketGone(WebSocket ws, int gen) {
+    if (gen != _generation || !identical(ws, _socket)) return;
+    _socket = null;
     _pushes = false;
     unawaited(_check(gen));
   }
@@ -305,7 +315,10 @@ class PxsOscQueryClient {
   void _tick() {
     if (state != PxsClientState.ready) return;
     // A device that pushes is asked more slowly all the same: what it did not push is found
-    if (++_ticks % 12 == 0) refresh();
+    if (++_ticks % 12 == 0) {
+      refresh();
+      if (_pushPort != 0 && _socket == null && !_opening) unawaited(_openSocket(_generation));
+    }
     if (_pushes && ++_slow % 4 != 0) return;
     if (_polling) return;
     _polling = true;

@@ -211,6 +211,45 @@ void main() {
     expect(client.ready, isTrue);
   });
 
+  test('a connection that pushes values and is lost is opened again', () async {
+    var asked = 0;
+    final sockets = <WebSocket>[];
+    final listened = <String>[];
+    final device = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    addTearDown(() => device.close(force: true));
+    device.listen((r) async {
+      if (WebSocketTransformer.isUpgradeRequest(r)) {
+        final ws = await WebSocketTransformer.upgrade(r);
+        sockets.add(ws);
+        ws.listen((data) => listened.add('$data'));
+        return;
+      }
+      if (r.uri.query == 'VALUE') asked++;
+      r.response.write(switch (r.uri.query) {
+        'HOST_INFO' => '{"NAME":"pushes","OSC_PORT":9,"EXTENSIONS":{"LISTEN":true}}',
+        'VALUE' => '{"VALUE":[1]}',
+        _ => '{"FULL_PATH":"/","CONTENTS":{"gain":{"FULL_PATH":"/gain","TYPE":"f","ACCESS":1}}}',
+      });
+      await r.response.close();
+    });
+    final failed = <String>[];
+    client.onFailed = failed.add;
+    await client.open('127.0.0.1', device.port);
+    await until(() => client.ready && sockets.length == 1);
+    client.listen('/gain');
+    await until(() => listened.length == 1);
+    await sockets.first.close();
+    await until(() => listened.length == 2); // the second one is told what is listened to
+    expect(sockets.length, 2);
+    expect(listened.last, contains('/gain'));
+    await Future<void>.delayed(const Duration(milliseconds: 300)); // the poll that was running
+    final before = asked;
+    await Future<void>.delayed(const Duration(seconds: 2));
+    expect(asked - before, lessThanOrEqualTo(3)); // once a second, not four times
+    expect(sockets.length, 2);
+    expect(failed, isEmpty);
+  });
+
   test('a device that is not there fails, with a reason', () async {
     final failed = Completer<String>();
     client.onFailed = failed.complete;
