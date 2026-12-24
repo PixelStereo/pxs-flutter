@@ -335,53 +335,15 @@ class PxsOscQueryClient {
     }();
   }
 
-  /// The type tags of a node's arguments (the brackets of an array not counted).
-  static List<String> _tags(String type) => [for (final c in type.split('')) if (c != '[' && c != ']') c];
-
-  /// The OSC message that writes [values] to a node of OSC type tags [type] at [path]: its type tags and arguments, each written as the node's tag
-  /// says (a switch as T or F, a number as the float or the whole number it is). null: [values] do not fit the node's arguments.
-  static ({String types, List<Object?> args})? message(String type, List<dynamic> values) {
-    if (type == 'N' || type == 'I') return (types: type, args: const [null]);
-    final tags = _tags(type);
-    if (values.length != tags.length) return null;
-    final types = StringBuffer();
-    final args = <Object?>[];
-    for (var k = 0; k < tags.length; k++) {
-      final tag = tags[k];
-      final v = values[k];
-      if (tag == 'T' || tag == 'F') {
-        final on = v is bool ? v : (v is num && v != 0);
-        types.write(on ? 'T' : 'F');
-        args.add(on);
-      } else if (tag == 's') {
-        types.write('s');
-        args.add('${v ?? ''}');
-      } else if (tag == 'i' || tag == 'h') {
-        types.write(tag);
-        args.add(v is num ? v.round() : 0);
-      } else {
-        types.write(tag);
-        args.add(v is num ? v.toDouble() : 0.0);
-      }
-    }
-    return (types: types.toString(), args: args);
-  }
-
-  /// Writes a parameter as OSC over UDP. false: not ready, not writable, or not sent. A reset is writing the node's DEFAULT_VALUE.
+  /// Writes a parameter as OSC over UDP, by pxs-core's rule. false: not ready, not writable, or not sent. A reset is writing the node's
+  /// DEFAULT_VALUE; a momentary action takes no value.
   bool write(String path, List<dynamic> values) {
-    final n = tree.node(path);
     final addr = address;
-    if (state != PxsClientState.ready || n == null || addr == null || oscPort == 0) return false;
-    if (n.access != 0 && n.access & 2 == 0) return false;
-    if (n.type.isEmpty) return false;
-    // A momentary action keeps the tag it advertises (N or I) and takes no value. A node of kind 'action' with another type is a
-    // parameter that is only written: it takes its values below.
-    if ((n.type == 'N' || n.type == 'I') && values.isNotEmpty) return false;
-    if (values.any((v) => v is double && !v.isFinite)) return false;
-    final m = message(n.type, values);
-    if (m == null) return false;
-    final sent = PxsUdpSender.shared.sendMessage(n.path, m.types, m.args, addr, oscPort);
-    if (sent && n.access & 1 != 0) tree.setValue(path, values); // what it holds now, as far as this client knows
-    return sent;
+    if (state != PxsClientState.ready || addr == null || oscPort == 0) return false;
+    final packet = tree.packetFor(path, values);
+    if (packet == null || !PxsUdpSender.shared.send(packet, addr, oscPort)) return false;
+    final n = tree.node(path)!;
+    if (n.kind != 'action' && n.access & 1 != 0) tree.setValue(path, values); // what it holds now, as far as this client knows
+    return true;
   }
 }
