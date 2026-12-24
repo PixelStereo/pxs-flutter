@@ -4,7 +4,7 @@
 
 | | |
 |---|---|
-| **Native library** | pxs-core's C interface built from source (`third_party/pxs-core`, a submodule pinned to a commit on main) and linked into the app: a static library on iOS and macOS (`Pxs.open()` finds it in the process; Swift Package in `ios/` and `macos/`), `pxs_c.dll` / `libpxs_c.so` on Windows and Linux (CMake in `windows/` and `linux/`, bundled next to the executable), `libpxs_c.so` on Android (to come). |
+| **Native library** | pxs-core's C interface built from source (`third_party/pxs-core`, a submodule pinned to a commit on main) and linked into the app: a static library on iOS and macOS (`Pxs.open()` finds it in the process; one Swift Package for both in `darwin/`), `pxs_c.dll` / `libpxs_c.so` on Windows and Linux (CMake in `windows/` and `linux/`, bundled next to the executable), `libpxs_c.so` on Android (to come). |
 | **`PxsOscQueryClient`** | the other way round: reads a device's namespace over HTTP into pxs-core's remote tree (`PxsRemoteTree`: what a node is, a parameter's range and default, decided by pxs-core), follows its values (WebSocket `LISTEN`, or polling), and writes OSC over UDP. A reset is writing the node's `DEFAULT_VALUE`. |
 | **`PxsOscQueryService`** | serves a `PxsTree` as an OSCQuery device: HTTP (namespace, `?VALUE`, `HOST_INFO`), a WebSocket that pushes what a client `LISTEN`s to and takes OSC, UDP for OSC, and the Bonjour announcement (`_oscjson._tcp`, `_osc._udp`). |
 

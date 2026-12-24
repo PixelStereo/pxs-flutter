@@ -4,7 +4,7 @@ analyzer:
   exclude:
     - third_party/**
     - build/**
-    - ios/**
+    - darwin/**
     - windows/**
-    - macos/**
     - linux/**
+    - macos/**

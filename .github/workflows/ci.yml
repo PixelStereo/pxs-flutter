@@ -23,11 +23,11 @@ jobs:
         run: |
           cmake -S third_party/pxs-core -B "$RUNNER_TEMP/pxs" -DCMAKE_BUILD_TYPE=Release -DPXS_CORE_BUILD_SHARED_C=ON -DPXS_CORE_BUILD_TESTS=OFF
           cmake --build "$RUNNER_TEMP/pxs" --target pxs_c --parallel
-      - name: Check iOS symbol table
+      - name: Check the iOS and macOS symbol table
         run: |
           python3 tool/gen_keep.py
-          git diff --exit-code -- ios/pxs_flutter/Sources/PxsCoreNative/pxs_flutter_keep.cpp
-      - name: Check the sources the Swift packages list
+          git diff --exit-code -- darwin/pxs_flutter/Sources/PxsCoreNative/pxs_flutter_keep.cpp
+      - name: Check the sources the Swift package lists
         run: python3 tool/check_package.py
       - run: flutter pub get
       - run: flutter analyze --no-fatal-infos
