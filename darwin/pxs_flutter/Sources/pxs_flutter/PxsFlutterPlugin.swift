@@ -1,4 +1,8 @@
+#if os(iOS)
 import Flutter
+#else
+import FlutterMacOS
+#endif
 import PxsCoreNative
 
 /// No channel: pxs-core is reached through dart:ffi. Registering only makes sure the linker keeps the C interface (a release build

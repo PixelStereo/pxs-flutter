@@ -79,7 +79,6 @@ void main() {
     await until(() => started.length == 1);
     expect(client.write('/mix/fire', []), isTrue); // an action with no type: no argument goes out
     await until(() => started.contains('fire'));
-    expect(client.write('/mix/fire', [1]), isFalse); // it takes no argument
     expect(client.write('/nothing', [1]), isFalse);
     expect(client.write('/mix/level', [1, 2]), isFalse); // one argument only
   });
@@ -90,7 +89,7 @@ void main() {
     final got = <String>[];
     udp.listen((_) {
       final d = udp.receive();
-      if (d != null) got.addAll(Osc.decode(d.data).map((m) => '${m.address} ${m.types}'));
+      if (d != null) got.addAll(Osc.decode(d.data).map((m) => '${m.address} ${m.types} ${m.args}'));
     });
     final device = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
     addTearDown(() => device.close(force: true));
@@ -104,10 +103,10 @@ void main() {
     await client.open('127.0.0.1', device.port);
     await until(() => client.ready);
     expect(client.write('/gain', [0.5]), isTrue);
-    expect(client.write('/go', [1]), isFalse);
     expect(client.write('/go', []), isTrue);
-    await until(() => got.length == 2);
-    expect(got, ['/gain f', '/go I']);
+    expect(client.write('/go', [1]), isTrue); // the value is not sent
+    await until(() => got.length == 3);
+    expect(got, ['/gain f [0.5]', '/go I [null]', '/go I [null]']);
   });
 
   test('what the device changes is told to a client that listens', () async {
@@ -209,6 +208,45 @@ void main() {
     expect(client.tree.node('/gain')!.value, [2]);
     expect(failed, isEmpty);
     expect(client.ready, isTrue);
+  });
+
+  test('a connection that pushes values and is lost is opened again', () async {
+    var asked = 0;
+    final sockets = <WebSocket>[];
+    final listened = <String>[];
+    final device = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    addTearDown(() => device.close(force: true));
+    device.listen((r) async {
+      if (WebSocketTransformer.isUpgradeRequest(r)) {
+        final ws = await WebSocketTransformer.upgrade(r);
+        sockets.add(ws);
+        ws.listen((data) => listened.add('$data'));
+        return;
+      }
+      if (r.uri.query == 'VALUE') asked++;
+      r.response.write(switch (r.uri.query) {
+        'HOST_INFO' => '{"NAME":"pushes","OSC_PORT":9,"EXTENSIONS":{"LISTEN":true}}',
+        'VALUE' => '{"VALUE":[1]}',
+        _ => '{"FULL_PATH":"/","CONTENTS":{"gain":{"FULL_PATH":"/gain","TYPE":"f","ACCESS":1}}}',
+      });
+      await r.response.close();
+    });
+    final failed = <String>[];
+    client.onFailed = failed.add;
+    await client.open('127.0.0.1', device.port);
+    await until(() => client.ready && sockets.length == 1);
+    client.listen('/gain');
+    await until(() => listened.length == 1);
+    await sockets.first.close();
+    await until(() => listened.length == 2); // the second one is told what is listened to
+    expect(sockets.length, 2);
+    expect(listened.last, contains('/gain'));
+    await Future<void>.delayed(const Duration(milliseconds: 300)); // the poll that was running
+    final before = asked;
+    await Future<void>.delayed(const Duration(seconds: 2));
+    expect(asked - before, lessThanOrEqualTo(3)); // once a second, not four times
+    expect(sockets.length, 2);
+    expect(failed, isEmpty);
   });
 
   test('a device that is not there fails, with a reason', () async {

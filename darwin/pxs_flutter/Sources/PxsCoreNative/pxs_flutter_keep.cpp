@@ -59,6 +59,7 @@ static void *const kSymbols[] = {
     reinterpret_cast<void *>(&pxs_osc_packet_free),
     reinterpret_cast<void *>(&pxs_oscquery_answer),
     reinterpret_cast<void *>(&pxs_oscquery_origin_allowed),
+    reinterpret_cast<void *>(&pxs_oscquery_write),
     reinterpret_cast<void *>(&pxs_physics_clamp),
     reinterpret_cast<void *>(&pxs_physics_defaults),
     reinterpret_cast<void *>(&pxs_physics_step),
@@ -72,6 +73,7 @@ static void *const kSymbols[] = {
     reinterpret_cast<void *>(&pxs_remote_node),
     reinterpret_cast<void *>(&pxs_remote_set_value),
     reinterpret_cast<void *>(&pxs_remote_signature),
+    reinterpret_cast<void *>(&pxs_remote_write),
     reinterpret_cast<void *>(&pxs_tree_add_action),
     reinterpret_cast<void *>(&pxs_tree_add_node),
     reinterpret_cast<void *>(&pxs_tree_add_parameter),
@@ -132,6 +134,6 @@ static void *const kSymbols[] = {
 };
 
 extern "C" void *const *pxs_flutter_keep(int *count) {
-    *count = 126;
+    *count = 128;
     return kSymbols;
 }

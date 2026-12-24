@@ -18,7 +18,8 @@ let core = [
 let package = Package(
     name: "pxs_flutter",
     platforms: [
-        .macOS("12.0")
+        .iOS("15.0"),
+        .macOS("12.0"),
     ],
     products: [
         .library(name: "pxs-flutter", targets: ["pxs_flutter"])
