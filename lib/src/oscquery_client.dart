@@ -8,7 +8,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
-import 'package:pxs_core/pxs_core.dart' show Osc, PxsRemoteTree;
+import 'package:pxs_core/pxs_core.dart' show Osc, OscMessage, PxsRemoteTree;
 
 import 'udp.dart';
 
@@ -228,13 +228,16 @@ class PxsOscQueryClient {
   }
 
   void _onPacket(Uint8List packet) {
+    final List<OscMessage> messages;
     try {
-      for (final m in Osc.decode(packet)) {
-        final value = [for (final v in m.args) v is Uint8List ? null : v];
-        if (tree.setValue(m.address, value)) onValue?.call(m.address, value);
-      }
+      messages = Osc.decode(packet);
     } on Object {
-      // a packet that is not OSC: ignored
+      return; // a packet that is not OSC: ignored
+    }
+    for (final m in messages) {
+      // what JSON has no word for is not known here: a blob, a number that is none
+      final value = [for (final v in m.args) v is Uint8List || (v is double && !v.isFinite) ? null : v];
+      if (tree.setValue(m.address, value)) onValue?.call(m.address, value);
     }
   }
 
@@ -361,6 +364,7 @@ class PxsOscQueryClient {
     // A momentary action keeps the tag it advertises (N or I) and takes no value. A node of kind 'action' with another type is a
     // parameter that is only written: it takes its values below.
     if ((n.type == 'N' || n.type == 'I') && values.isNotEmpty) return false;
+    if (values.any((v) => v is double && !v.isFinite)) return false;
     final m = message(n.type, values);
     if (m == null) return false;
     final sent = PxsUdpSender.shared.sendMessage(n.path, m.types, m.args, addr, oscPort);

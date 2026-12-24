@@ -27,6 +27,10 @@ class PxsUdpSender {
       // closed while it was opening: nobody would close this one
       if (asked == _closes) {
         _sockets[type] = socket;
+        socket
+          ..readEventsEnabled = false
+          ..writeEventsEnabled = false
+          ..listen((_) {}, onError: (Object _) {}, onDone: () => _gone(type, socket));
       } else {
         socket.close();
       }
@@ -34,6 +38,14 @@ class PxsUdpSender {
       if (asked == _closes) _binding.remove(type);
       rethrow;
     }
+  }
+
+  /// Dart closes a socket for one packet that could not leave (the Wi-Fi off a moment: "No route to host"): another one takes its place.
+  void _gone(InternetAddressType type, RawDatagramSocket socket) {
+    if (_sockets[type] != socket) return; // closed by close()
+    _sockets.remove(type);
+    _binding.remove(type);
+    ensure(type).ignore();
   }
 
   /// Sends now when the socket is open (false: not yet, or a failure; the socket is being opened for the next call).

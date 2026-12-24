@@ -129,6 +129,43 @@ void main() {
     udp.close();
   });
 
+  test('OSC is still heard after a packet that could not leave', () async {
+    final port = service.oscPort;
+    service.heardFrom(InternetAddress('::ffff:255.255.255.255'), 9); // refused by the system: this socket may not broadcast
+    tree.changed('/capture/freeze');
+    final udp = await RawDatagramSocket.bind(InternetAddress.loopbackIPv4, 0);
+    addTearDown(udp.close);
+    for (var i = 0; i < 100 && !freeze; i++) {
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      udp.send(Osc.encode('/capture/freeze', 'T', const []), InternetAddress.loopbackIPv4, port);
+    }
+    expect(freeze, isTrue);
+    expect(service.oscPort, port);
+  });
+
+  test('who can be reached is still sent what changes after a packet that could not leave', () async {
+    final udp = await RawDatagramSocket.bind(InternetAddress.loopbackIPv4, 0);
+    addTearDown(udp.close);
+    var heard = 0;
+    udp.listen((e) {
+      if (e != RawSocketEvent.read) return;
+      while (udp.receive() != null) {
+        heard++;
+      }
+    });
+    service
+      ..heardFrom(InternetAddress('::ffff:127.0.0.1'), udp.port)
+      ..heardFrom(InternetAddress('::ffff:255.255.255.255'), 9);
+    tree.changed('/capture/freeze');
+    await Future<void>.microtask(() {});
+    tree.changed('/capture/freeze'); // while the socket is closing: nobody is reached
+    await Future<void>.delayed(const Duration(milliseconds: 300));
+    heard = 0;
+    tree.changed('/capture/freeze');
+    await Future<void>.delayed(const Duration(milliseconds: 200));
+    expect(heard, 1);
+  });
+
   test('an action fires, a choice takes its key', () async {
     final udp = await RawDatagramSocket.bind(InternetAddress.loopbackIPv4, 0);
     udp.send(Osc.encode('/capture/start', '', const []), InternetAddress.loopbackIPv4, service.oscPort);
