@@ -100,12 +100,19 @@ class PxsUiController extends ChangeNotifier {
 /// The Flutter host of pxs-core's shared widgets: it gives the controls of a [PxsUiController] the pointers, the wheel and the
 /// keyboard, paints them, and shows what only a host can: text entry, menus and the colour sheet.
 class PxsUiView extends StatefulWidget {
-  const PxsUiView({super.key, required this.controller, required this.onLayout});
+  const PxsUiView({super.key, required this.controller, required this.onLayout, this.wheel = true, this.onType});
 
   final PxsUiController controller;
 
   /// Places the controls with [PxsUiController.setBounds] when the view takes its size.
   final void Function(Size size) onLayout;
+
+  /// Whether the mouse wheel and two fingers on a trackpad turn the control under them. False: they scroll the page around the view.
+  final bool wheel;
+
+  /// Asks for the value of a control in the application's own way (a dialog above a phone's keyboard), then
+  /// [PxsUi.commitText] with what was typed. Null: the view shows a field where the value is.
+  final void Function(int control)? onType;
 
   @override
   State<PxsUiView> createState() => _PxsUiViewState();
@@ -268,7 +275,7 @@ class _PxsUiViewState extends State<PxsUiView> with SingleTickerProviderStateMix
   }
 
   void _signal(PointerSignalEvent e) {
-    if (e is! PointerScrollEvent || _c.ui.controlAt(e.localPosition.dx, e.localPosition.dy) == 0) return;
+    if (!widget.wheel || e is! PointerScrollEvent || _c.ui.controlAt(e.localPosition.dx, e.localPosition.dy) == 0) return;
     GestureBinding.instance.pointerSignalResolver.register(
       e,
       (_) => _wheel(e.localPosition, e.scrollDelta.dy != 0 ? -e.scrollDelta.dy : -e.scrollDelta.dx),
@@ -301,6 +308,8 @@ class _PxsUiViewState extends State<PxsUiView> with SingleTickerProviderStateMix
   }
 
   void _type(int control) {
+    final asks = widget.onType;
+    if (asks != null) return asks(control);
     final (x, y, w, h) = _c.ui.textRect(control);
     if (w <= 0) return;
     final text = _c.ui.text(control);
@@ -415,7 +424,9 @@ class _PxsUiViewState extends State<PxsUiView> with SingleTickerProviderStateMix
                   gestures: {
                     _OnControl: GestureRecognizerFactoryWithHandlers<_OnControl>(
                       () => _OnControl(),
-                      (r) => r.onControl = (p) => _c.ui.controlAt(p.dx, p.dy) != 0,
+                      (r) => r
+                        ..onControl = ((p) => _c.ui.controlAt(p.dx, p.dy) != 0)
+                        ..wheel = widget.wheel,
                     ),
                   },
                   child: Listener(
@@ -430,7 +441,9 @@ class _PxsUiViewState extends State<PxsUiView> with SingleTickerProviderStateMix
                       _dispatch();
                     },
                     onPointerSignal: _signal,
-                    onPointerPanZoomUpdate: (e) => _wheel(e.localPosition, e.panDelta.dy),
+                    onPointerPanZoomUpdate: (e) {
+                      if (widget.wheel) _wheel(e.localPosition, e.panDelta.dy);
+                    },
                     child: CustomPaint(painter: _Painter(_c), size: size),
                   ),
                 ),
@@ -474,6 +487,7 @@ class _Painter extends CustomPainter {
 
 class _OnControl extends OneSequenceGestureRecognizer {
   bool Function(Offset local) onControl = (_) => false;
+  bool wheel = true;
 
   @override
   bool isPointerAllowed(PointerDownEvent event) => onControl(event.localPosition) && super.isPointerAllowed(event);
@@ -486,7 +500,7 @@ class _OnControl extends OneSequenceGestureRecognizer {
 
   // Two fingers on a trackpad, as the wheel
   @override
-  bool isPointerPanZoomAllowed(PointerPanZoomStartEvent event) => onControl(event.localPosition);
+  bool isPointerPanZoomAllowed(PointerPanZoomStartEvent event) => wheel && onControl(event.localPosition);
 
   @override
   void addAllowedPointerPanZoom(PointerPanZoomStartEvent event) {

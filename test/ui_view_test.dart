@@ -225,6 +225,56 @@ void main() {
     expect(scrolled(), greaterThan(0));
   });
 
+  testWidgets('without the wheel, the page scrolls under a control', (tester) async {
+    final c = PxsUiController();
+    final fader = c.add(PxsUiKind.fader);
+    c.setValues(fader, [0.5]);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: ListView(
+          children: [
+            SizedBox(
+              height: 200,
+              child: PxsUiView(controller: c, wheel: false, onLayout: (size) => c.setBounds(fader, Offset.zero & size)),
+            ),
+            const SizedBox(height: 2000),
+          ],
+        ),
+      ),
+    );
+    double scrolled() => tester.state<ScrollableState>(find.byType(Scrollable).first).position.pixels;
+    const at = Offset(100, 100);
+    final mouse = TestPointer(1, PointerDeviceKind.mouse)..hover(at);
+    await tester.sendEventToBinding(mouse.scroll(const Offset(0, 60)));
+    await tester.pumpAndSettle();
+    expect(scrolled(), 60);
+    final trackpad = await tester.createGesture(kind: PointerDeviceKind.trackpad);
+    await trackpad.panZoomStart(at);
+    await trackpad.panZoomUpdate(at, pan: const Offset(0, -80));
+    await trackpad.panZoomEnd();
+    await tester.pumpAndSettle();
+    expect(scrolled(), greaterThan(60));
+    expect(c.values(fader), [0.5]);
+  });
+
+  testWidgets('an application asks for a value its own way', (tester) async {
+    final c = PxsUiController();
+    final knob = c.add(PxsUiKind.knob);
+    final asked = <int>[];
+    await tester.pumpWidget(
+      MaterialApp(
+        home: PxsUiView(controller: c, onType: asked.add, onLayout: (size) => c.setBounds(knob, Offset.zero & size)),
+      ),
+    );
+    final (x, y, w, h) = c.ui.textRect(knob);
+    await tester.tapAt(Offset(x + w / 2, y + h / 2));
+    await tester.pump();
+    expect(asked, [knob]);
+    expect(find.byType(TextField), findsNothing);
+    c.ui.commitText(knob, '0.25');
+    expect(c.values(knob).first, 0.25);
+  });
+
   testWidgets('a button held when its page goes is let go', (tester) async {
     List<PxsUiEdit> edits = [];
     PxsUiController button() => PxsUiController(
