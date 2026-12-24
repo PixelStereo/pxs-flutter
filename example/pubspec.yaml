@@ -1,0 +1,15 @@
+name: pxs_flutter_example
+description: Every shared widget of pxs-core, in Flutter.
+publish_to: none
+
+environment:
+  sdk: ^3.8.0
+
+dependencies:
+  flutter:
+    sdk: flutter
+  pxs_flutter:
+    path: ..
+
+flutter:
+  uses-material-design: true

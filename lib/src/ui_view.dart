@@ -355,7 +355,7 @@ class _PxsUiViewState extends State<PxsUiView> with SingleTickerProviderStateMix
     final c = _c;
     final sheet = PxsUiController(fontFamily: _c.fontFamily);
     final picker = sheet.add(PxsUiKind.colorPicker);
-    sheet.ui.setValues(picker, _c.values(control));
+    sheet.ui.setValues(picker, _c.ui.color(control));
     final route = DialogRoute<List<double>>(
       context: context,
       builder: (context) => AlertDialog(
