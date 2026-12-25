@@ -84,7 +84,7 @@ final Map<String, List<Sample>> galleryPages = {
       'Stick',
       170,
       190,
-      _options({PxsUiOption.round: 1, PxsUiOption.spring: 1}, (ui, id) {
+      _options({PxsUiOption.round: 1, PxsUiOption.spring: 1, PxsUiOption.inertia: 0.6}, (ui, id) {
         ui.setRange(id, -1, 1);
         ui.setRange(id, -1, 1, number: 1);
         ui.setValues(id, [0, 0]);
