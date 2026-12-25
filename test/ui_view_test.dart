@@ -140,7 +140,7 @@ void main() {
     await tester.pump();
     expect(find.byType(TextField), findsNothing);
     expect(c.values(knob).first, 0);
-    expect(events.where((e) => e.kind == PxsUiEventKind.edit), hasLength(4));
+    expect(events.where((e) => e.kind == PxsUiEventKind.edit), hasLength(6));
 
     expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox());
