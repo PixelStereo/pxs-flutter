@@ -125,7 +125,7 @@ void main() {
         for (final e in events)
           if (e.kind == PxsUiEventKind.edit) PxsUiEdit.values[e.value],
       ],
-      [PxsUiEdit.begin, PxsUiEdit.end],
+      [PxsUiEdit.begin, PxsUiEdit.update, PxsUiEdit.end],
     );
 
     // a value being typed is taken first, as with the left button
@@ -140,7 +140,7 @@ void main() {
     await tester.pump();
     expect(find.byType(TextField), findsNothing);
     expect(c.values(knob).first, 0);
-    expect(events.where((e) => e.kind == PxsUiEventKind.edit), hasLength(4));
+    expect(events.where((e) => e.kind == PxsUiEventKind.edit), hasLength(6));
 
     expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox());
