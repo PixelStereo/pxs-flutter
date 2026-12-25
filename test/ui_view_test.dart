@@ -125,7 +125,7 @@ void main() {
         for (final e in events)
           if (e.kind == PxsUiEventKind.edit) PxsUiEdit.values[e.value],
       ],
-      [PxsUiEdit.begin, PxsUiEdit.end],
+      [PxsUiEdit.begin, PxsUiEdit.update, PxsUiEdit.end],
     );
 
     // a value being typed is taken first, as with the left button
