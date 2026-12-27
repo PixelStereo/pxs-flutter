@@ -3,8 +3,9 @@
 import PackageDescription
 
 let core = [
-    "c/core.cpp", "c/dmx.cpp", "c/filter.cpp", "c/interaction.cpp", "c/midi.cpp", "c/osc.cpp", "c/physics.cpp",
-    "c/tree.cpp", "c/ui.cpp", "c/websocket.cpp", "detail/sha1.cpp", "dmx_frame.cpp", "dmx_sources.cpp",
+    "c/controls.cpp", "c/core.cpp", "c/dmx.cpp", "c/filter.cpp", "c/interaction.cpp", "c/midi.cpp", "c/osc.cpp", "c/physics.cpp",
+    "c/tree.cpp", "c/ui.cpp", "c/websocket.cpp", "controls_control.cpp", "controls_filters.cpp", "controls_hub.cpp", "controls_list.cpp",
+    "detail/sha1.cpp", "dmx_frame.cpp", "dmx_sources.cpp",
     "filter.cpp", "interaction.cpp", "interaction_describe.cpp", "interaction_graph.cpp", "interaction_host.cpp",
     "interaction_json.cpp", "interaction_runner.cpp", "interaction_runner_graph.cpp", "interaction_runner_step.cpp",
     "midi_message.cpp", "osc_codec.cpp", "osc_names.cpp", "oscquery_answer.cpp", "oscquery_client.cpp",
