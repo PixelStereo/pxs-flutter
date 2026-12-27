@@ -1,0 +1,54 @@
+// Builds pxs-core's C interface with the Android NDK (CMakeLists.txt).
+
+group = "fr.pixelstereo.pxs_flutter"
+version = "1.0"
+
+buildscript {
+    repositories {
+        google()
+        mavenCentral()
+    }
+
+    dependencies {
+        classpath("com.android.tools.build:gradle:9.3.1")
+    }
+}
+
+rootProject.allprojects {
+    repositories {
+        google()
+        mavenCentral()
+    }
+}
+
+apply plugin: "com.android.library"
+
+android {
+    namespace = "fr.pixelstereo.pxs_flutter"
+
+    compileSdk = 36
+    ndkVersion = android.ndkVersion // the application's
+
+    externalNativeBuild {
+        cmake {
+            path = "CMakeLists.txt"
+            version = "3.22.1+" // pxs-core asks for 3.21
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+
+    defaultConfig {
+        minSdk = 24
+
+        externalNativeBuild {
+            cmake {
+                targets "pxs_c"
+                arguments "-DANDROID_STL=c++_static"
+            }
+        }
+    }
+}

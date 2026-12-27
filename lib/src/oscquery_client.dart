@@ -130,7 +130,7 @@ class PxsOscQueryClient {
       final info = _map(await _getText('/?HOST_INFO'));
       if (gen != _generation) return;
       hostName = '${info['NAME'] ?? ''}';
-      oscPort = (info['OSC_PORT'] as num?)?.toInt() ?? 0;
+      oscPort = (info['OSC_PORT'] as num?)?.toInt() ?? httpPort; // the same one when it is not said (OSCQuery proposal)
       final listen = (info['EXTENSIONS'] is Map) && (info['EXTENSIONS'] as Map)['LISTEN'] == true;
       final wsPort = (info['WS_PORT'] as num?)?.toInt() ?? httpPort;
       if (listen) {
