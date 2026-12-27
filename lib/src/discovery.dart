@@ -4,7 +4,9 @@
 // (_osc._udp). Extracted from Kadran's mobile app, which this package is meant to serve.
 import 'dart:async';
 import 'dart:io';
+import 'dart:math' show max;
 
+import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:nsd/nsd.dart' as nsd;
 
 class PxsFoundService {
@@ -40,10 +42,65 @@ class PxsDiscovery {
 
   bool get running => _running;
 
+  List<InternetAddress> _own = const []; // this machine's
+  bool _looking = false;
+
+  /// The address of a device to talk to, among those it announces: a machine with two network cards announces both, and only one of them may
+  /// be reachable from here. The one that starts most like an address of this machine ([own]); a self-assigned one (169.254) only if this
+  /// machine has one too, or if there is no other.
+  @visibleForTesting
+  static InternetAddress? nearest(List<InternetAddress> announced, List<InternetAddress> own) {
+    int alike(InternetAddress a, InternetAddress b) {
+      final x = a.rawAddress, y = b.rawAddress;
+      if (x.length != y.length) return 0;
+      for (var i = 0; i < x.length; i++) {
+        if (x[i] != y[i]) return i * 8 + 8 - (x[i] ^ y[i]).bitLength;
+      }
+      return x.length * 8;
+    }
+
+    InternetAddress? best;
+    var most = -2;
+    for (final a in announced) {
+      if (a.type != InternetAddressType.IPv4) continue;
+      var score = own.fold(0, (n, mine) => max(n, alike(a, mine)));
+      if (a.isLinkLocal && score < 16) score = -1;
+      if (score > most) {
+        best = a;
+        most = score;
+      }
+    }
+    return best;
+  }
+
+  /// This machine's addresses, which change with its network: the devices found are told again when another address of theirs is nearer.
+  Future<void> _look(int gen) async {
+    if (_looking) return;
+    _looking = true;
+    try {
+      final own = [for (final i in await NetworkInterface.list(type: InternetAddressType.IPv4, includeLinkLocal: true)) ...i.addresses];
+      if (gen != _generation) return;
+      final before = _own;
+      _own = own;
+      for (final (discovery, oscQuery) in [(_query, true), (_osc, false)]) {
+        for (final s in List.of(discovery?.services ?? const <nsd.Service>[])) {
+          final all = s.addresses ?? const <InternetAddress>[];
+          if (nearest(all, before) != nearest(all, own)) _handle(s, nsd.ServiceStatus.found, oscQuery);
+        }
+      }
+    } on Object {
+      // the last ones known
+    } finally {
+      _looking = false;
+    }
+  }
+
   Future<void> start() async {
     if (_running) return;
     _running = true;
     final gen = _generation;
+    await _look(gen);
+    if (gen != _generation) return; // stopped meanwhile
     if (browseOscQuery) {
       final query = await _browse('_oscjson._tcp', true, gen);
       if (gen != _generation) return _end(query); // stopped meanwhile
@@ -60,7 +117,9 @@ class PxsDiscovery {
     try {
       final d = await nsd.startDiscovery(type, autoResolve: true, ipLookupType: nsd.IpLookupType.v4);
       void handle(nsd.Service s, nsd.ServiceStatus status) {
-        if (gen == _generation) _handle(s, status, oscQuery); // nothing is told once stopped
+        if (gen != _generation) return; // nothing is told once stopped
+        _handle(s, status, oscQuery);
+        unawaited(_look(gen));
       }
 
       d.addServiceListener(handle);
@@ -102,8 +161,7 @@ class PxsDiscovery {
     if (name == null) return;
     var host = s.host ?? '';
     if (host.endsWith('.')) host = host.substring(0, host.length - 1);
-    final v4 = s.addresses?.where((a) => a.type == InternetAddressType.IPv4).toList() ?? const <InternetAddress>[];
-    final address = v4.isNotEmpty ? v4.first.address : host;
+    final address = nearest(s.addresses ?? const [], _own)?.address ?? host;
     final port = s.port;
     if (status == nsd.ServiceStatus.lost) {
       onLost(PxsFoundService(name: name, host: address, port: port ?? 0, oscQuery: oscQuery, computer: host));

@@ -263,6 +263,188 @@ void main() {
     await ws.close();
   });
 
+  group('what a client writes is told to the others', () {
+    late WebSocket a, b;
+    final heard = <String>[];
+
+    Future<void> settle() => Future<void>.delayed(const Duration(milliseconds: 200));
+
+    setUp(() async {
+      a = await WebSocket.connect('ws://127.0.0.1:${service.httpPort}');
+      b = await WebSocket.connect('ws://127.0.0.1:${service.httpPort}');
+      heard.clear();
+      b.listen((d) => heard.addAll(Osc.decode(Uint8List.fromList(d as List<int>)).map((m) => '${m.address} ${m.types}')));
+      for (final path in ['/capture/freeze', '/omt/quality', '/capture/start', '/told']) {
+        b.add(jsonEncode({'COMMAND': 'LISTEN', 'DATA': path}));
+      }
+      await settle();
+    });
+    tearDown(() async {
+      await a.close();
+      await b.close();
+    });
+
+    test('once, whether the setter says it or not', () async {
+      var told = false;
+      tree.addParameter('/told', ParameterType.bool_, get: () => told, set: (v) {
+        told = v == true;
+        tree.changed('/told');
+      });
+      a.add(Osc.encode('/capture/freeze', 'T', const []));
+      a.add(Osc.encode('/told', 'T', const []));
+      await settle();
+      expect(heard, ['/capture/freeze T', '/told T']);
+    });
+
+    test('not what was refused, nor an action', () async {
+      tree.lock('/capture/freeze', true);
+      a.add(Osc.encode('/capture/freeze', 'T', const []));
+      a.add(Osc.encode('/capture/start', 'N', const []));
+      await settle();
+      expect(freeze, isFalse);
+      expect(received, ['start']);
+      expect(heard, isEmpty);
+    });
+
+    test('for a pattern and for each message of a bundle', () async {
+      a.add(Osc.encode('/cap*/fr{ee,oo}z[a-f]', 'T', const []));
+      await settle();
+      expect(freeze, isTrue);
+      expect(heard, ['/capture/freeze T']);
+      heard.clear();
+      final bundle = BytesBuilder()..add([...ascii.encode('#bundle'), 0, 0, 0, 0, 0, 0, 0, 0, 1]);
+      for (final m in [Osc.encode('/capture/freeze', 'F', const []), Osc.encode('/omt/quality', 's', ['low'])]) {
+        bundle
+          ..add([0, 0, 0, m.length])
+          ..add(m);
+      }
+      a.add(bundle.takeBytes());
+      await settle();
+      expect(quality, 'low');
+      expect(heard, ['/capture/freeze F', '/omt/quality s']);
+    });
+
+    test('and not to who writes over UDP: two devices would answer each other for ever', () async {
+      final udp = await RawDatagramSocket.bind(InternetAddress.loopbackIPv4, 0);
+      addTearDown(udp.close);
+      var back = 0;
+      udp.listen((_) => back += udp.receive() == null ? 0 : 1);
+      udp.send(Osc.encode('/capture/freeze', 'T', const []), InternetAddress.loopbackIPv4, service.oscPort);
+      await settle();
+      expect(heard, ['/capture/freeze T']);
+      expect(back, 0);
+    });
+  });
+
+  group('a WebSocket client by hand', () {
+    final frames = <int>[];
+    late Socket socket;
+    late StreamSubscription<Uint8List> reading;
+
+    // A client's frame, masked with zeros
+    List<int> frame(int first, List<int> payload) => [
+      first,
+      if (payload.length < 126) 0x80 | payload.length else ...[0xfe, payload.length >> 8, payload.length & 0xff],
+      0, 0, 0, 0,
+      ...payload,
+    ];
+
+    Future<void> connect(PxsOscQueryService to) async {
+      frames.clear();
+      socket = await Socket.connect('127.0.0.1', to.httpPort);
+      addTearDown(socket.destroy);
+      unawaited(socket.done.then((_) {}, onError: (Object _) {}));
+      socket.write('GET / HTTP/1.1\r\nHost: x\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n'
+          'Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n\r\n');
+      final open = Completer<void>();
+      reading = socket.listen((d) {
+        if (open.isCompleted) return frames.addAll(d);
+        expect(latin1.decode(d), allOf(startsWith('HTTP/1.1 101'), contains('s3pPLMBiTxaQ9kYGzzhZRbK+xOo=')));
+        open.complete();
+      }, onError: (Object _) {});
+      await open.future.timeout(const Duration(seconds: 3));
+    }
+
+    Future<void> until(bool Function() done) async {
+      for (var i = 0; i < 300 && !done(); i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 10));
+      }
+      expect(done(), isTrue);
+    }
+
+    test('a message in pieces, cut anywhere, and a ping', () async {
+      await connect(service);
+      final bytes = [
+        ...frame(0x01, utf8.encode('{"COMMAND":"LISTEN",')),
+        ...frame(0x89, [7]), // between the pieces
+        ...frame(0x80, utf8.encode('"DATA":"/capture/freeze"}${' ' * 200}')),
+        ...frame(0x82, Osc.encode('/capture/freeze', 'T', const [])),
+      ];
+      for (var i = 0; i < bytes.length; i += 7) {
+        socket.add(bytes.sublist(i, i + 7 > bytes.length ? bytes.length : i + 7));
+        await socket.flush();
+      }
+      await until(() => frames.length >= 3 + 2 + 20);
+      expect(frames.sublist(0, 3), [0x8a, 1, 7]);
+      expect(frames[3], 0x82);
+      expect(freeze, isTrue);
+    });
+
+    test('one that breaks the protocol, or sends too much, is told why and let go', () async {
+      for (final (bytes, code) in [
+        ([0x82, 1, 0], 1002), // not masked
+        ([0x80, 0x80, 0, 0, 0, 0], 1002), // the rest of nothing
+        ([0x82, 0xff, 0, 0, 0, 0, 0, 0x10, 0, 1, 0, 0, 0, 0], 1009),
+        ([0x82, 0xff, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0], 1009),
+      ]) {
+        await connect(service);
+        expect(service.webSockets, 1);
+        socket.add(bytes);
+        await until(() => service.webSockets == 0 && frames.length >= 4);
+        expect(frames, [0x88, 2, code >> 8, code & 0xff]);
+      }
+    });
+
+    test('one that reads nothing is let go before it fills the memory', () async {
+      tree.addSignal('/big', 'b');
+      await connect(service);
+      socket.add(frame(0x81, utf8.encode('{"COMMAND":"LISTEN","DATA":"/big"}')));
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+      reading.pause();
+      final blob = Uint8List(60000);
+      var sent = 0;
+      while (service.webSockets == 1 && sent < 1000) {
+        tree.fire('/big', [blob]);
+        sent++;
+        await Future<void>.delayed(const Duration(milliseconds: 1));
+      }
+      expect(service.webSockets, 0);
+      expect(sent, greaterThan(17)); // 1 MiB
+    });
+
+    test('one that sleeps is let go; one that answers stays', () async {
+      final asking = PxsOscQueryService(tree, name: 'Asking', pingEvery: const Duration(milliseconds: 50));
+      await asking.start(advertise: false);
+      addTearDown(asking.stop);
+      final awake = await WebSocket.connect('ws://127.0.0.1:${asking.httpPort}');
+      awake.listen((_) {});
+      await connect(asking);
+      expect(asking.webSockets, 2);
+      await until(() => asking.webSockets == 1);
+      await Future<void>.delayed(const Duration(milliseconds: 400));
+      expect(asking.webSockets, 1);
+      expect(awake.readyState, WebSocket.open);
+      await awake.close();
+    });
+
+    test('the service stops without waiting for one that does not answer', () async {
+      await connect(service);
+      reading.pause();
+      await service.stop().timeout(const Duration(seconds: 3));
+      expect(service.webSockets, 0);
+    });
+  });
+
   _udpTests();
 
   test('a malformed packet is refused without harm', () async {

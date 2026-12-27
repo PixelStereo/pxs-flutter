@@ -23,6 +23,8 @@ dev_dependencies:
 flutter:
   plugin:
     platforms:
+      android:
+        ffiPlugin: true
       ios:
         pluginClass: PxsFlutterPlugin
         sharedDarwinSource: true

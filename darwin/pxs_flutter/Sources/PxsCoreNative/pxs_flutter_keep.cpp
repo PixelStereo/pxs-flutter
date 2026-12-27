@@ -4,6 +4,32 @@
 
 static void *const kSymbols[] = {
     reinterpret_cast<void *>(&pxs_api_version),
+    reinterpret_cast<void *>(&pxs_control_edit),
+    reinterpret_cast<void *>(&pxs_control_filter_catalog),
+    reinterpret_cast<void *>(&pxs_control_hub_clients),
+    reinterpret_cast<void *>(&pxs_control_hub_closed),
+    reinterpret_cast<void *>(&pxs_control_hub_drain),
+    reinterpret_cast<void *>(&pxs_control_hub_free),
+    reinterpret_cast<void *>(&pxs_control_hub_leave_controls),
+    reinterpret_cast<void *>(&pxs_control_hub_message),
+    reinterpret_cast<void *>(&pxs_control_hub_new),
+    reinterpret_cast<void *>(&pxs_control_hub_open),
+    reinterpret_cast<void *>(&pxs_control_hub_receive),
+    reinterpret_cast<void *>(&pxs_control_hub_reset),
+    reinterpret_cast<void *>(&pxs_control_hub_send),
+    reinterpret_cast<void *>(&pxs_control_hub_set_controls),
+    reinterpret_cast<void *>(&pxs_control_hub_set_current_page),
+    reinterpret_cast<void *>(&pxs_control_hub_set_front_page),
+    reinterpret_cast<void *>(&pxs_control_hub_set_numbers),
+    reinterpret_cast<void *>(&pxs_control_hub_set_options),
+    reinterpret_cast<void *>(&pxs_control_hub_set_page),
+    reinterpret_cast<void *>(&pxs_control_hub_set_pin),
+    reinterpret_cast<void *>(&pxs_control_hub_set_text),
+    reinterpret_cast<void *>(&pxs_control_hub_set_trace),
+    reinterpret_cast<void *>(&pxs_control_hub_tick),
+    reinterpret_cast<void *>(&pxs_control_pin_valid),
+    reinterpret_cast<void *>(&pxs_control_read),
+    reinterpret_cast<void *>(&pxs_controls_tidy),
     reinterpret_cast<void *>(&pxs_curve_at),
     reinterpret_cast<void *>(&pxs_dmx_decode),
     reinterpret_cast<void *>(&pxs_dmx_encode),
@@ -62,6 +88,7 @@ static void *const kSymbols[] = {
     reinterpret_cast<void *>(&pxs_oscquery_write),
     reinterpret_cast<void *>(&pxs_physics_clamp),
     reinterpret_cast<void *>(&pxs_physics_defaults),
+    reinterpret_cast<void *>(&pxs_physics_homing),
     reinterpret_cast<void *>(&pxs_physics_step),
     reinterpret_cast<void *>(&pxs_preset_capture),
     reinterpret_cast<void *>(&pxs_preset_recall),
@@ -136,6 +163,6 @@ static void *const kSymbols[] = {
 };
 
 extern "C" void *const *pxs_flutter_keep(int *count) {
-    *count = 130;
+    *count = 157;
     return kSymbols;
 }
