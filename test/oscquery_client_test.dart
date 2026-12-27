@@ -83,6 +83,18 @@ void main() {
     expect(client.write('/mix/level', [1, 2]), isFalse); // one argument only
   });
 
+  test('a device that does not say its OSC port has the one of HTTP', () async {
+    final device = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    addTearDown(() => device.close(force: true));
+    device.listen((r) {
+      r.response.write(r.uri.query == 'HOST_INFO' ? '{"NAME":"other"}' : '{"FULL_PATH":"/","CONTENTS":{}}');
+      r.response.close();
+    });
+    await client.open('127.0.0.1', device.port);
+    await until(() => client.ready);
+    expect(client.oscPort, device.port);
+  });
+
   test('a parameter that is only written takes its value, and an action keeps its tag', () async {
     final udp = await RawDatagramSocket.bind(InternetAddress.loopbackIPv4, 0);
     addTearDown(udp.close);

@@ -8,18 +8,23 @@ import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:nsd/nsd.dart' as nsd;
 import 'package:pxs_core/pxs_core.dart' hide WebSocket;
 
+import 'web_socket.dart';
+
 /// Serves a [PxsTree] on the network as an OSCQuery device: HTTP for the namespace and values, a WebSocket that pushes the values a
 /// client LISTENs to (and takes OSC), a UDP socket for OSC, and the Bonjour announcement that lets clients find it.
 ///
 /// pxs-core decides what the bytes mean and what the answer is; this class owns the sockets, because on a phone they are `dart:io`'s,
 /// under the platform's permissions. Everything runs on the isolate that made the tree (the tree is not thread safe).
 class PxsOscQueryService {
-  PxsOscQueryService(this.tree, {required this.name});
+  PxsOscQueryService(this.tree, {required this.name, this.pingEvery = const Duration(seconds: 10)});
 
   final PxsTree tree;
 
   /// The device name clients see (HOST_INFO) and the Bonjour instance name.
   final String name;
+
+  /// How often a WebSocket client is asked whether it is there: one that says nothing three times (a phone that sleeps) is let go.
+  final Duration pingEvery;
 
   // pxs-core's own limits (oscquery/server.h): the network is hostile
   static const _maxWebSockets = 32;
@@ -49,6 +54,9 @@ class PxsOscQueryService {
   String? advertiseError;
 
   bool get running => _http != null;
+
+  /// The WebSocket clients that are connected.
+  int get webSockets => _clients.length;
 
   /// The name Bonjour gave the announcement (it may differ from [name] when another device has it), null before or without an announcement.
   String? get announcedName => _queryRegistration?.service.name;
@@ -149,6 +157,7 @@ class PxsOscQueryService {
     _http = null;
     _udp = null;
     _queryRegistration = _oscRegistration = null;
+    final closing = [for (final c in clients) c.socket.close(1001)];
     _clients.clear();
     _peers.clear();
     udp?.close();
@@ -157,9 +166,7 @@ class PxsOscQueryService {
       await reopening;
       await _withdraw(query);
       await _withdraw(osc);
-      for (final c in clients) {
-        await c.socket.close();
-      }
+      await Future.wait(closing);
       await http?.close(force: true);
     }();
   }
@@ -167,12 +174,8 @@ class PxsOscQueryService {
   /// The namespace changed (nodes made or removed): every client is told to read it again (`PATH_CHANGED`).
   void notifyStructureChanged() {
     final message = jsonEncode({'COMMAND': 'PATH_CHANGED', 'DATA': '/'});
-    for (final c in _clients) {
-      try {
-        c.socket.add(message);
-      } on Object {
-        // the client went
-      }
+    for (final c in List.of(_clients)) {
+      c.socket.sendText(message);
     }
   }
 
@@ -186,15 +189,11 @@ class PxsOscQueryService {
       return;
     }
     if (messages.isEmpty) return;
-    for (final c in _clients) {
-      if (messages.any((m) => c.listening.contains(m.address))) {
-        try {
-          c.socket.add(packet);
-        } on Object {
-          // the client went
-        }
-      }
+    for (final c in List.of(_clients)) {
+      if (messages.any((m) => c.listening.contains(m.address))) c.socket.sendBinary(packet);
     }
+    if (_telling) return;
+    _said?.addAll(messages.map((m) => m.address));
     final udp = _udp;
     if (udp != null && packet.length <= _maxDatagram) {
       final now = DateTime.now();
@@ -232,9 +231,93 @@ class PxsOscQueryService {
   void _apply(Uint8List packet) {
     onPacket?.call(packet);
     try {
-      tree.applyPacket(packet);
+      final messages = Osc.decode(packet);
+      final parts = messages.length == 1 ? [packet] : _messagesOf(packet);
+      assert(parts.length == messages.length);
+      for (var i = 0; i < parts.length && running; i++) {
+        _write(parts[i], messages[i].address);
+      }
     } on PxsException {
       // a malformed packet is refused whole; the network is hostile by default
+    }
+  }
+
+  Set<String>? _said; // what the application says by itself while a message is written
+  bool _telling = false; // to the WebSocket clients only
+
+  /// Writes one message, and tells the clients that listen to it what the parameter now holds. The application is not asked to: a setter that
+  /// calls `tree.changed` has told them already. Not over UDP, where two devices that hear each other would never stop.
+  void _write(Uint8List message, String address) {
+    final before = _said;
+    final said = _said = {};
+    final int taken;
+    try {
+      taken = tree.applyPacket(message);
+    } finally {
+      _said = before;
+    }
+    before?.addAll(said);
+    if (taken == 0 || !running) return;
+    final pattern = _pattern(address);
+    final paths = {
+      for (final c in _clients) ...pattern == null ? [if (c.listening.contains(address)) address] : c.listening.where(pattern.hasMatch),
+    }..removeAll(said);
+    _telling = true;
+    try {
+      paths.forEach(tree.changed); // nothing for an action: it holds no value
+    } finally {
+      _telling = false;
+    }
+  }
+
+  /// The messages of a bundle as they came, in order ([Osc.decode] has found it well formed).
+  static List<Uint8List> _messagesOf(Uint8List packet) {
+    if (packet.isEmpty || packet[0] != 0x23) return [packet]; // '#'
+    final out = <Uint8List>[];
+    for (var at = 16; at + 4 <= packet.length;) {
+      final size = ByteData.sublistView(packet, at).getUint32(0);
+      out.addAll(_messagesOf(Uint8List.sublistView(packet, at + 4, at + 4 + size)));
+      at += 4 + size;
+    }
+    return out;
+  }
+
+  /// The addresses an OSC pattern means, null for an address that is not one.
+  static RegExp? _pattern(String address) {
+    if (!address.contains(RegExp(r'[?*\[{]'))) return null;
+    final out = StringBuffer('^');
+    var set = false, list = false;
+    for (var i = 0; i < address.length; i++) {
+      final c = address[i];
+      if (set) {
+        out.write(switch (c) { ']' => ']', '!' when address[i - 1] == '[' => '^/', '-' => '-', _ => RegExp.escape(c) });
+        set = c != ']';
+        continue;
+      }
+      switch (c) {
+        case '?':
+          out.write('[^/]');
+        case '*':
+          out.write('[^/]*');
+        case '[':
+          out.write('[');
+          set = true;
+        case '{':
+          out.write('(?:');
+          list = true;
+        case '}' when list:
+          out.write(')');
+          list = false;
+        case ',' when list:
+          out.write('|');
+        default:
+          out.write(RegExp.escape(c));
+      }
+    }
+    try {
+      return RegExp('$out\$');
+    } on FormatException {
+      return null;
     }
   }
 
@@ -299,42 +382,38 @@ class PxsOscQueryService {
       await req.response.close();
       return;
     }
-    final ws = await WebSocketTransformer.upgrade(req);
-    if (gen != _generation) return unawaited(ws.close()); // stopped meanwhile
+    final ws = await PxsServerSocket.upgrade(req, pingEvery: pingEvery);
+    if (gen != _generation) return ws.destroy(); // stopped meanwhile
     final client = _Client(ws);
     _clients.add(client);
-    ws.listen(
-      (data) {
+    ws
+      ..onClosed = (() => _clients.remove(client))
+      ..onMessage = (data) {
         if (gen != _generation) return;
-        if (data is String) {
-          final Object? o;
-          try {
-            o = jsonDecode(data);
-          } on FormatException {
-            return;
-          }
-          if (o is! Map) return;
-          final path = o['DATA'];
-          if (path is! String) return;
-          switch (o['COMMAND']) {
-            case 'LISTEN':
-              if (client.listening.length < _maxListening) client.listening.add(path);
-            case 'IGNORE':
-              client.listening.remove(path);
-          }
-        } else if (data is List<int>) {
-          _apply(data is Uint8List ? data : Uint8List.fromList(data));
+        if (data is Uint8List) return _apply(data);
+        final Object? o;
+        try {
+          o = jsonDecode(data as String);
+        } on FormatException {
+          return;
         }
-      },
-      onDone: () => _clients.remove(client),
-      onError: (Object _) => _clients.remove(client),
-    );
+        if (o is! Map) return;
+        final path = o['DATA'];
+        if (path is! String) return;
+        switch (o['COMMAND']) {
+          case 'LISTEN':
+            if (client.listening.length < _maxListening) client.listening.add(path);
+          case 'IGNORE':
+            client.listening.remove(path);
+        }
+      }
+      ..start();
   }
 }
 
 class _Client {
   _Client(this.socket);
-  final WebSocket socket;
+  final PxsServerSocket socket;
   final Set<String> listening = {};
 }
 

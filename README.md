@@ -1,10 +1,10 @@
 # pxs-flutter
 
-[pxs-core](https://github.com/PixelStereo/pxs-core) for Flutter applications on iOS, macOS, Windows and Linux (Android to come). [OSCQontrol](https://github.com/PixelStereo/OSCQontrol) is built on it.
+[pxs-core](https://github.com/PixelStereo/pxs-core) for Flutter applications on iOS, Android, macOS, Windows and Linux. [OSCQontrol](https://github.com/PixelStereo/OSCQontrol) is built on it.
 
 | | |
 |---|---|
-| **Native library** | pxs-core's C interface built from source (`third_party/pxs-core`, a submodule pinned to a commit on main) and linked into the app: a static library on iOS and macOS (`Pxs.open()` finds it in the process; one Swift Package for both in `darwin/`), `pxs_c.dll` / `libpxs_c.so` on Windows and Linux (CMake in `windows/` and `linux/`, bundled next to the executable), `libpxs_c.so` on Android (to come). |
+| **Native library** | pxs-core's C interface built from source (`third_party/pxs-core`, a submodule pinned to a commit on main) and linked into the app: a static library on iOS and macOS (`Pxs.open()` finds it in the process; one Swift Package for both in `darwin/`), `pxs_c.dll` / `libpxs_c.so` on Windows and Linux (CMake in `windows/` and `linux/`, bundled next to the executable), `libpxs_c.so` on Android (Gradle and the NDK, in `android/`). |
 | **`PxsOscQueryClient`** | the other way round: reads a device's namespace over HTTP into pxs-core's remote tree (`PxsRemoteTree`: what a node is, a parameter's range and default, decided by pxs-core), follows its values (WebSocket `LISTEN`, or polling), and writes OSC over UDP. A reset is writing the node's `DEFAULT_VALUE`. |
 | **`PxsOscQueryService`** | serves a `PxsTree` as an OSCQuery device: HTTP (namespace, `?VALUE`, `HOST_INFO`), a WebSocket that pushes what a client `LISTEN`s to and takes OSC, UDP for OSC, and the Bonjour announcement (`_oscjson._tcp`, `_osc._udp`). |
 
@@ -16,7 +16,8 @@ final tree = PxsTree()
   ..addParameter('/capture/freeze', ParameterType.bool_, get: () => freeze, set: (v) => freeze = v == true);
 final service = PxsOscQueryService(tree, name: 'My app');
 await service.start();                                   // HTTP + WebSocket + UDP + Bonjour
-// OSC "/capture/freeze T" from the network sets it; tree.changed('/capture/freeze') tells the listeners
+// OSC "/capture/freeze T" from the network sets it, and the clients that listen are told. When the application changes it by itself,
+// tree.changed('/capture/freeze') tells them
 ```
 
 An iOS app needs, in its `Info.plist`: `NSLocalNetworkUsageDescription` and `NSBonjourServices` (`_oscjson._tcp`, `_osc._udp`).
